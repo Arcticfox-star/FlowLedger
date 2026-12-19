@@ -1,0 +1,17 @@
+.gradle/
+.idea/
+build/
+local.properties
+*.keystore
+*.jks
+*.db*
+*.csv
+*.apk
+.env
+.kotlin/
+*.flb
+*.xlsx
+*.aab
+*.pem
+*.p12
+*.key
