@@ -2,13 +2,13 @@
 
 一款本地优先的 Android 记账应用。你可以手动记一笔，也可以让拾账从支付通知里识别支出，再用微信、支付宝的历史账单补齐漏记的交易。
 
-[下载 Android 测试版](https://github.com/Arcticfox-star/FlowLedger/releases/tag/v0.7.0) · [导入指南](IMPORT.md) · [版本说明](RELEASE-0.7.0.md) · [反馈问题](https://github.com/Arcticfox-star/FlowLedger/issues)
+[下载 1.0.0](https://github.com/Arcticfox-star/FlowLedger/releases/tag/v1.0.0) · [升级与迁移](RELEASE-1.0.0.md) · [隐私说明](PRIVACY.md) · [导入指南](IMPORT.md) · [反馈问题](https://github.com/Arcticfox-star/FlowLedger/issues)
 
-> **v0.7.0 预发布版** · Android 8.0 及以上 · 调试签名。请先用模拟账本试用。升级前在「我的 → 安全」导出加密备份，保存好密码。若提示签名冲突，请保留原应用和数据，避免卸载后丢失账本。
+> **v1.0.0 正式签名预发布版** · Android 8.0 及以上。旧版用户请先导出加密备份。新版与 0.7.0 独立安装，请保留旧版，完成恢复和对账后再开启新版通知记账。真机兼容性仍待验证。
 
 ## 第一次使用
 
-1. 在发布页的 **Assets** 中下载 `FlowLedger-0.7.0-debug.apk`。只想手动记账时，无需开启通知使用权。
+1. 在发布页的 **Assets** 中下载 `FlowLedger-1.0.0.apk`。只想手动记账时，无需开启通知使用权。
 2. 在首页右上角进入「模拟测试」，模拟一笔微信支付 16 元。默认半自动模式会将它放到「待确认」，确认后再查看本月支出。
 3. 想体验分类学习，可以给「演练咖啡」记两笔支出，每次都主动点选「购物」。第三次输入同一商户时，看看推荐分类和依据。
 4. 返回真实账本，在「我的 → 自动」为各渠道选择关闭、半自动或全自动。两个账本分别保存交易、预算和学习样本，共用渠道设置和自定义关键词。
@@ -20,6 +20,7 @@
 | 记录收支、补记旧账 | 底部加号，选择日期、账户、商户和分类 |
 | 搜索账单、退款、撤回 | 首页「筛选」或账单「更多」 |
 | 核对预算和消费趋势 | 首页设置月度预算，在「统计」按日、周、月、年查看 |
+| 恢复删除 | 「我的 → 安全 → 回收站」恢复账单，恢复前确认没有重复补记 |
 | 管理账户 | 「资产」设置期初余额、记录转账和信用卡还款 |
 | 导入微信或支付宝账单 | 「我的 → 导入」选择已解压的微信 XLSX / CSV 或支付宝 CSV，先预览再确认 |
 | 撤销误导入的批次 | 「我的 → 导入 → 导入历史」查看批次和冲突 |
@@ -58,8 +59,12 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。后两条命令使用 P
 - [测试代码](checks) 包含通知、金额、导入及备份回归用例。Java 测试需启用断言 `-ea`。
 - [早期交互原型](prototype/index.html) 可下载后在浏览器中打开。它与 Android 账本相互独立，浏览器存储未加密，仅用于虚构数据演示。
 
+## 发布构建
+
+使用 `gradle assembleRelease lintRelease` 生成未签名正式构建。正式应用 ID 为 `dev.flowledger.stable`，调试应用 ID 为 `dev.flowledger`。本地自签版本无法覆盖不同签名的官方包。发布密钥不得提交到仓库。
+
 ## 版本与许可
 
-[0.7.0 商户学习](RELEASE-0.7.0.md) · [0.6.0 新手引导](RELEASE-0.6.0.md) · [0.5.0 批次撤销](RELEASE-0.5.0.md)
+[1.0.0 安装迁移](RELEASE-1.0.0.md) · [0.7.0 商户学习](RELEASE-0.7.0.md) · [0.6.0 新手引导](RELEASE-0.6.0.md) · [0.5.0 批次撤销](RELEASE-0.5.0.md)
 
 项目采用 [Apache-2.0](LICENSE) 许可。另见 [SQLCipher 第三方声明](app/src/main/assets/SQLCipher-LICENSE.txt)。

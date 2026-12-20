@@ -81,3 +81,20 @@ assert db.execute(sql('undo'),(1,0)).rowcount==1
 assert db.execute('SELECT bill,shop FROM merchant_tags').fetchall()==[(2,'original')]
 assert not db.execute('SELECT * FROM linked_shops').fetchall()
 print("Undo preserves original merchant and removes only batch-owned tags OK")
+
+# 1.0 recycle bin and unchanged edit queries
+db=init()
+batch(db)
+def production(prefix):
+    return next(s for s in re.findall('"([^"]*)"',ledger) if s.startswith(prefix))
+trash=production("UPDATE bills SET state=-2")
+recover=production("UPDATE bills SET state=1 WHERE id=")
+row=db.execute("SELECT id,demo,cents,category,note,account,stamp FROM bills WHERE id=2").fetchone()
+assert db.execute(production("SELECT b.id FROM bills b LEFT"),row+("",)).fetchone()==(2,)
+assert db.execute(sql('undo'),(1,0)).rowcount==1
+before=allrows(db)
+db.execute(trash,(2,))
+assert db.execute(recover,(2,1)).rowcount==0
+assert db.execute("SELECT state FROM bills WHERE id=2").fetchone()==(-2,)
+assert db.execute(recover,(2,0)).rowcount==1 and allrows(db)==before
+print("Unchanged edit guard, recycle and account isolation OK")

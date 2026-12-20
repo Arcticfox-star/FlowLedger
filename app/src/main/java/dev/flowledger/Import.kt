@@ -26,11 +26,25 @@ internal class Preview @JvmOverloads constructor(val file:Statement,val old:List
     val skipped=file.skipped.toMutableList()
     init {
         val ids=old.filter{it.ref.isNotEmpty()}.groupBy{it.ref}
-        val byAmount=old.filter{it.target.isEmpty()}.groupBy{it.cents to (it.time/600000)}
+        val byAmount=old.filter{it.state>=0 && it.target.isEmpty()}.groupBy{it.cents to (it.time/600000)}
         val copies=file.entries.groupingBy{it.key}.eachCount()
 
+        val uncertain=mutableSetOf<Int>()
+        val recent=mutableMapOf<Pair<Long,String>,Statement.Entry>()
+        for(row in file.entries.sortedBy{it.time}){
+            val group=row.cents to Merchants.key(row.merchant.orEmpty())
+            val last=recent.put(group,row)
+            if(last!=null && row.time-last.time<=600000 && (last.key.startsWith("fp:")||row.key.startsWith("fp:"))){
+                uncertain.add(last.line)
+                uncertain.add(row.line)
+            }
+        }
         for(e in file.entries){
             val exact=ids[e.key].orEmpty()
+            if(exact.any{it.state==-2}){
+                skipped.add("第 "+e.line+" 行 · 回收站已有该记录，可前往恢复")
+                continue
+            }
             if(e.key.startsWith("id:") && exact.isNotEmpty()){
                 skipped.add("第 "+e.line+" 行 · 已有相同订单"+if(exact.first().cents!=e.cents)"，金额变化请查原单" else "")
                 continue
@@ -38,11 +52,11 @@ internal class Preview @JvmOverloads constructor(val file:Statement,val old:List
             val shop=Merchants.clean(e.merchant.orEmpty())
             val slot=e.time/600000
             val matches=(slot-1..slot+1).asSequence().flatMap{byAmount[e.cents to it].orEmpty().asSequence()}.filter{
-                abs(it.time-e.time)<=600000 && !(it.ref.startsWith("id:")&&e.key.startsWith("id:"))
-            }.sortedWith(compareByDescending<Bill>{Merchants.same(shop,shops.names[it.id].orEmpty())}
+                abs(it.time-e.time)<=600000 && !(it.ref.startsWith("id:")&&e.key.startsWith("id:") && it.source==file.source)
+            }.sortedWith(compareByDescending<Bill>{it.ref.isBlank()}.thenByDescending{Merchants.same(shop,shops.names[it.id].orEmpty())}
                 .thenBy{abs(it.time-e.time)}).take(6).toList()
             val cat=if(e.cents<0)Suggestion("其他","收入") else Merchants.suggest(shop,e.note+" "+e.hint,rules,shops.habits)
-            items.add(Candidate(e,matches, matches.isNotEmpty()||exact.isNotEmpty()||copies.getValue(e.key)>1,cat.category,cat.reason,shop))
+            items.add(Candidate(e,matches, e.line in uncertain||matches.isNotEmpty()||exact.isNotEmpty()||copies.getValue(e.key)>1,cat.category,cat.reason,shop))
         }
     }
 }
@@ -54,7 +68,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
     var latest=0L
     sql.beginTransaction()
     try{
-        check(db.rows(demo)==p.old)
+        check(db.rows(demo,true)==p.old)
         val batch=History.begin(sql,demo,p.file.source,choices.values)
         for(row in p.items){
             val e=row.e
@@ -112,7 +126,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                 try{
                     preview=withContext(Dispatchers.IO){
                         val file=requireNotNull(c.contentResolver.openInputStream(uri)).use{Statement.parse(it)}
-                        Ledger(c).use{Preview(file,it.rows(demo),c.rules(),it.shops(demo))}
+                        Ledger(c).use{Preview(file,it.rows(demo,true),c.rules(),it.shops(demo))}
                     }
                 }catch(e:Exception){
                     info=if(e is IllegalArgumentException && e.message?.startsWith("请")==true)e.message!! else "文件读取失败。请选择已解压的微信 XLSX / CSV 或支付宝 CSV，限 12 MB、3 万行。"
@@ -180,7 +194,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                                             Text(if(action==b.id)"✓ 合并到此笔" else "合并到 #"+b.id)
                                         }
                                     }
-                                    if(r.review&&r.matches.isEmpty())Text("无可靠单号，可能重复",fontSize=13.sp)
+                                    if(r.review&&r.matches.isEmpty())Text("文件内存在相似交易，请核对后选择是否新增",fontSize=13.sp)
                                     Row{
                                         FilterChip(action<0,{choices[e.line]=-1L},{Text("跳过")})
                                         Spacer(Modifier.width(10.dp))
@@ -229,7 +243,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                             val file=Statement.parse(csv.byteInputStream())
                             Ledger(c).use{db->
                                 db.add(0,1600L,stamp,"trial:$stamp",true,1,true,"餐饮")
-                                Preview(file,db.rows(true),c.rules(),db.shops(true))
+                                Preview(file,db.rows(true,true),c.rules(),db.shops(true))
                             }
                         }
                         changed.intValue++

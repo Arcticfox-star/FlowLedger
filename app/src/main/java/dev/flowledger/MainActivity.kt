@@ -86,13 +86,31 @@ class MainActivity:ComponentActivity(){
         var clearDemo by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
         var ask by remember { mutableStateOf(false) }
-        var editing by remember { mutableStateOf<Bill?>(null) }
+        var editId by rememberSaveable { mutableStateOf<Long?>(null) }
         var removing by remember { mutableStateOf<Bill?>(null) }
         var setting by remember { mutableStateOf<String?>(null) }
         val version=changed.intValue
-        val rows=remember(demo,version){ledger.rows(demo)}
-        val shops=remember(demo,version){ledger.shops(demo)}
-        var adding by remember { mutableStateOf(false) }
+        val loaded=key(demo){
+            var content by remember{mutableStateOf<Pair<List<Bill>,Shops>?>(null)}
+            LaunchedEffect(version){
+                content=withContext(Dispatchers.IO){
+                    Ledger(applicationContext).use{db->
+                        val sql=db.readableDatabase
+                        sql.beginTransaction()
+                        try{(db.rows(demo) to db.shops(demo)).also{sql.setTransactionSuccessful()}}
+                        finally{sql.endTransaction()}
+                    }
+                }
+            }
+            content
+        }
+        if(loaded==null){
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+            return
+        }
+        val (rows,shops)=loaded
+        val editing=editId?.let{id->rows.firstOrNull{it.id==id}}
+        var adding by rememberSaveable { mutableStateOf(false) }
         var month by remember { mutableStateOf(YearMonth.now()) }
         var query by remember(demo,month){mutableStateOf("")}
         var filter by remember(demo,month){mutableStateOf("全部")}
@@ -102,7 +120,7 @@ class MainActivity:ComponentActivity(){
         BackHandler(panel!=0 || search || day!=0){
             if(panel!=0)panel=0 else resetFilters()
         }
-        val booked=rows.filter{it.state==1 && YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault()))==month}
+        val booked=remember(rows,month){rows.filter{it.state==1 && YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault()))==month}}
         val spend=booked.sumOf{it.net.coerceAtLeast(0)}
         var transfer by remember{mutableStateOf(false)}
         var refunding by remember{mutableStateOf<Bill?>(null)}
@@ -111,13 +129,18 @@ class MainActivity:ComponentActivity(){
         val budgetKey="budget:$demo:$month"
         val limit=settings().getLong(budgetKey,0L)
         val accounts=wallets()
-        val balances=accounts.associateWith{name->
-            settings().getLong("opening:$demo:$name",0L)+rows.filter{it.state==1}.sumOf{it.delta(name)}
+        val balances=remember(demo,version,accounts,rows){
+            val totals=accounts.associateWith{settings().getLong("opening:$demo:$it",0L)}.toMutableMap()
+            for(b in rows)if(b.state==1){
+                totals[b.account]=(totals[b.account]?:0L)+b.delta(b.account)
+                if(b.target.isNotEmpty())totals[b.target]=(totals[b.target]?:0L)+b.cents
+            }
+            totals
         }
-        val access=getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this,PaymentListener::class.java))
+        val access=if(android.os.Build.VERSION.SDK_INT<27)packageName in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this) else getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this,PaymentListener::class.java))
         val list=rememberLazyListState()
         val importButton=importControl(demo){m->month=m;resetFilters()}
-        val backup=BackupControl(demo,this)
+        val backup=backupControl(demo,this)
         val scope=rememberCoroutineScope()
         val feedback=remember { SnackbarHostState() }
         LaunchedEffect(message){
@@ -199,6 +222,7 @@ class MainActivity:ComponentActivity(){
                             Text(name,Modifier.weight(1f))
                             Text(cash(balances.getValue(name)),fontWeight=FontWeight.Bold)
                         }
+                        if(name!="未分配")Reconcile(name,balances.getValue(name))
                         if(name!="未分配")TextButton(onClick={setting="opening:$demo:$name"}){Text("设置期初余额  ›")}
                     }}
                 }else if(panel==2){
@@ -210,6 +234,7 @@ class MainActivity:ComponentActivity(){
                         "安全"->{
                             item{LockOption(this@MainActivity)}
                             item{backup()}
+                            item{RecycleBin(ledger,demo)}
                         }
                         "偏好"->{
                             item{OutlinedButton({welcome=true},Modifier.fillMaxWidth()){Text("重新查看新手引导")}}
@@ -280,7 +305,7 @@ class MainActivity:ComponentActivity(){
                                 Text("这个月还没有账单",fontWeight=FontWeight.Bold)
                                 Text("记下第一笔收支，或从微信、支付宝导入历史账单。",fontSize=14.sp)
                                 Row{
-                                    Button({editing=null;adding=true}){Text("记一笔")}
+                                    Button({editId=null;adding=true}){Text("记一笔")}
                                     TextButton({panel=2;section="导入"}){Text("导入账单")}
                                 }
                             }
@@ -322,7 +347,7 @@ class MainActivity:ComponentActivity(){
                             HorizontalDivider()
                             @OptIn(ExperimentalLayoutApi::class)
                             FlowRow(Modifier.fillMaxWidth()){
-                                if(r.target.isEmpty() && r.refund==0L)TextButton(onClick={editing=r;adding=true}){Text("编辑")}
+                                if(r.target.isEmpty() && r.refund==0L)TextButton(onClick={editId=r.id;adding=true}){Text("编辑")}
                                 if(panel==0 && r.cents>0 && r.target.isEmpty())TextButton({refunding=r}){Text("退款")}
                                 if(panel==0)TextButton(onClick={removing=r}){Text("删除",color=MaterialTheme.colorScheme.error)}
                                 if(r.target.isEmpty() && r.refund==0L)TextButton(onClick={ledger.update(r.id,if(panel==0)0 else -1);changed.intValue++;message=if(panel==0)"已撤回至待确认" else "已忽略"}){Text(if(panel==0)"撤回至待确认" else "忽略")}
@@ -334,7 +359,7 @@ class MainActivity:ComponentActivity(){
             SnackbarHost(feedback)
             LedgerNav(panel){id->
                 when{
-                    id<0->{editing=null;adding=true}
+                    id<0->{editId=null;adding=true}
                     id==panel->scope.launch{list.animateScrollToItem(0)}
                     else->panel=id
                 }
@@ -372,18 +397,18 @@ class MainActivity:ComponentActivity(){
             }
         }
         removing?.let{bill->
-            AlertDialog(onDismissRequest={removing=null},title={Text("删除这笔账单？")},text={Text(bill.category+" · "+cash(kotlin.math.abs(bill.cents))+"，删除后无法恢复。")},
-                confirmButton={TextButton(onClick={ledger.remove(bill.id);changed.intValue++;removing=null;message="账单已删除"}){Text("确认删除")}},
+            AlertDialog(onDismissRequest={removing=null},title={Text("删除这笔账单？")},text={Text(bill.category+" · "+cash(kotlin.math.abs(bill.cents))+"，可在「我的 → 安全 → 回收站」恢复。")},
+                confirmButton={TextButton(onClick={ledger.remove(bill.id);changed.intValue++;removing=null;message="已移入回收站"}){Text("确认删除")}},
                 dismissButton={TextButton(onClick={removing=null}){Text("取消")}})
         }
-        if(adding) ManualEntry(demo,editing,shops,{adding=false;editing=null}){amount,category,note,account,stamp,shop,picked->
+        if(adding && (editId==null || editing!=null)) ManualEntry(demo,editing,shops,{adding=false;editId=null}){amount,category,note,account,stamp,shop,picked->
             ledger.saveBill(editing?.id,demo,amount,category,note,account,stamp,shop,picked)
             month=YearMonth.from(Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()))
             resetFilters()
             panel=if(editing?.state==0)1 else 0
             changed.intValue++
             adding=false
-            editing=null
+            editId=null
             message=if(panel==1)"已修改，仍待确认" else "账单已保存"
         }
         if(ask) AlertDialog(onDismissRequest={ask=false},title={Text("通知使用权")},text={Text("安卓会允许拾账读取设备通知，包括可能含隐私的内容。应用只解析已启用渠道的匹配消息，不保存原文，不联网。商户名、金额、时间、来源、分类、备注和状态存放在本机应用私有数据库，账单数据库使用 SQLCipher 加密。可随时在系统设置中撤销。")},

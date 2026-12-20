@@ -5,6 +5,9 @@ public class Check {
   long[] expected={1600,2850,3600,123003,0,0,0,0,0,0,0,5510,1250,0,0,0};
   for(int i=0;i<texts.length;i++)if(Payment.cents(texts[i])!=expected[i])throw new AssertionError(texts[i]);
   if(Payment.state(0,false,true)!=-1||Payment.state(1,false,true)!=0||Payment.state(2,false,true)!=1||Payment.state(2,true,true)!=0||Payment.state(2,false,false)!=0)throw new AssertionError();
-  System.out.println("21 checks passed");
+  if(Payment.cents("支付成功 ¥16.00,收款方：演示商店")!=1600 ||
+     Payment.cents("已支付-16.00元")!=0 || Payment.cents("收款成功16元")!=0 ||
+     Payment.cents("已付款￥1,230.03,商户：测试")!=123003)throw new AssertionError();
+  System.out.println("25 checks passed");
  }
 }

@@ -96,3 +96,25 @@ private val palette=listOf(0xff0f9e82,0xffee9960,0xff698eda,0xffad83ce,0xffd1758
     },confirmButton={Button({save(cents)},enabled=(maximum==null || cents<=maximum) && (cents!=0L || amount in listOf("0","0.0","0.00"))){Text("保存")}},
     dismissButton={TextButton(close){Text("取消")}})
 }
+
+@Composable fun Reconcile(name:String, balance:Long){
+    var show by remember(name){mutableStateOf(false)}
+    TextButton({show=true}){Text("核对余额")}
+    if(show){
+        var amount by remember{mutableStateOf("")}
+        var debt by remember{mutableStateOf(balance<0)}
+        val actual=Amount.parse(amount,debt)
+        AlertDialog(onDismissRequest={show=false},title={Text(name+" · 对账")},text={
+            Column{
+                Text("账面余额 "+cash(balance))
+                OutlinedTextField(amount,{amount=it},label={Text("实际金额")},singleLine=true,
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(debt,{debt=it});Text("实际为负债")}
+                if(actual!=0L || amount in listOf("0","0.0","0.00")){
+                    Text(if(actual==balance)"余额一致" else "实际减账面  "+cash(actual-balance))
+                    Text("只核对，不改账。请检查待确认、未分配、退款和期初余额。",fontSize=13.sp)
+                }
+            }
+        },confirmButton={TextButton({show=false}){Text("关闭")}})
+    }
+}

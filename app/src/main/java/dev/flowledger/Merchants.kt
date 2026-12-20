@@ -17,7 +17,7 @@ object Merchants {
         val s=Normalizer.normalize(raw,Normalizer.Form.NFKC).trim().replace(Regex("""\s+""")," ")
         return if(s.length in 2..40 && s.any{it.isLetter()} && !sensitive.containsMatchIn(s) && key(s) !in generic)s else ""
     }
-    fun key(s:String)=s.lowercase(Locale.ROOT).replace(" ","")
+    fun key(s:String)=Normalizer.normalize(s,Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace(" ","")
     fun extract(body:String):String{
         val raw=label.find(body)?.groupValues?.get(1) ?: toShop.find(body)?.groupValues?.get(1) ?: return ""
         return clean(raw.trim().split(Regex("""\s+(?:金额|时间|商品|支付方式|订单号|交易时间|付款方式)[:：]"""),limit=2)[0])
@@ -31,7 +31,8 @@ object Merchants {
     }
     fun suggest(shop:String,text:String,rules:Map<String,String>,habits:Map<String,Habit>):Suggestion{
         val context="$shop $text"
-        val hit=rules.keys.sorted().sortedByDescending{it.length}.firstOrNull{context.contains(it,true)}
+        val normalized=key(context)
+        val hit=rules.keys.sorted().sortedByDescending{key(it).length}.firstOrNull{key(it).isNotEmpty() && normalized.contains(key(it))}
         if(hit!=null)return Suggestion(rules.getValue(hit),"关键词 · $hit")
         val h=habits[key(shop)]
         if(h!=null && h.active)return Suggestion(h.category,"分类习惯 · "+h.votes+"/"+h.total)

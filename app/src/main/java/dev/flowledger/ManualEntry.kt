@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -18,16 +19,16 @@ import androidx.compose.ui.unit.dp
 fun ManualEntry(demo:Boolean, bill:Bill?, shops:Shops, close:()->Unit, save:(Long,String,String,String,Long,String,Boolean)->Unit){
     val context=androidx.compose.ui.platform.LocalContext.current
     val initial=remember { java.time.Instant.ofEpochMilli(bill?.time?:System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()) }
-    var day by remember { mutableStateOf(initial.toLocalDate()) }
-    var account by remember { mutableStateOf(bill?.account?:"未分配") }
-    var expanded by remember { mutableStateOf(false) }
-    var income by remember { mutableStateOf((bill?.cents?:0L)<0) }
-    var amount by remember { mutableStateOf(bill?.let{decimal(it.cents)}?:"") }
-    var note by remember { mutableStateOf(bill?.note?:"") }
-    var category by remember(income) { mutableStateOf(if(bill!=null && income==(bill.cents<0)) bill.category else if(income)"工资" else "餐饮") }
+    var day by rememberSaveable { mutableStateOf(initial.toLocalDate()) }
+    var account by rememberSaveable { mutableStateOf(bill?.account?:"未分配") }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var income by rememberSaveable { mutableStateOf((bill?.cents?:0L)<0) }
+    var amount by rememberSaveable { mutableStateOf(bill?.let{decimal(it.cents)}?:"") }
+    var note by rememberSaveable { mutableStateOf(bill?.note?:"") }
+    var category by rememberSaveable(income) { mutableStateOf(if(bill!=null && income==(bill.cents<0)) bill.category else if(income)"工资" else "餐饮") }
     val originalShop=shops.names[bill?.id].orEmpty()
-    var merchant by remember{mutableStateOf(originalShop)}
-    var picked by remember(income){mutableStateOf(false)}
+    var merchant by rememberSaveable{mutableStateOf(originalShop)}
+    var picked by rememberSaveable(income){mutableStateOf(false)}
     val shop=Merchants.clean(merchant)
     val suggestion=Merchants.suggest(shop,note,context.rules(),shops.habits)
     val auto=!income && !picked && bill==null && suggestion.category!="未分类"
@@ -36,7 +37,7 @@ fun ManualEntry(demo:Boolean, bill:Bill?, shops:Shops, close:()->Unit, save:(Lon
     val categories=if(income)listOf("工资","奖金","其他") else cats+context.labels("category")
     val cents=Amount.parse(amount,income)
     val title=if(bill!=null)"编辑账单" else "记一笔"
-    var discard by remember{ mutableStateOf(false) }
+    var discard by rememberSaveable{ mutableStateOf(false) }
     val dirty=merchant!=originalShop || picked || amount!=(bill?.let{decimal(it.cents)}?:"") || note!=bill?.note.orEmpty() ||
         day!=initial.toLocalDate() || account!=(bill?.account?:"未分配") ||
         income!=((bill?.cents?:0L)<0) || category!=(bill?.category?:"餐饮")

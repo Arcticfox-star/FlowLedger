@@ -23,7 +23,8 @@ public final class Statement {
     public final List<Entry> entries=new ArrayList<>();
     public final List<String> skipped=new ArrayList<>();
     private final Map<String,Integer> columns=new HashMap<>();
-    private final Set<String> seen=new HashSet<>();
+    private final Map<String,Entry> seen=new HashMap<>();
+    private final Set<String> conflicts=new HashSet<>();
     private int line;
     static void check(boolean ok,String why){
         if(!ok)throw new IllegalArgumentException(why);
@@ -49,6 +50,7 @@ public final class Statement {
             s.csv(text.replace("\ufeff",""));
         }
         check(s.source>=0,"未找到微信或支付宝明细表头，请用原始 XLSX / CSV 文件");
+        s.entries.removeIf(e->s.conflicts.contains(e.key));
         return s;
     }
     private void csv(String data){
@@ -175,7 +177,16 @@ public final class Statement {
             String id=get(r,"交易单号","交易订单号","交易号").replaceFirst("^['\u0060]","").trim();
             boolean reliable=id.matches("[a-zA-Z0-9_-]{6,96}")&&!id.matches("0+");
             e.key=(reliable?"id:":"fp:")+hash(source+"|"+(reliable?id:time+"|"+e.cents+"|"+merchant+"|"+goods));
-            if(reliable&&!seen.add(e.key)){duplicates++;return;}
+            if(reliable){
+                Entry first=seen.putIfAbsent(e.key,e);
+                if(first!=null){
+                    if(first.cents!=e.cents || conflicts.contains(e.key)){
+                        if(conflicts.add(e.key))skipped.add("第 "+first.line+" 行 · 同单号金额冲突，已排除");
+                        skipped.add("第 "+line+" 行 · 同单号金额冲突，请核对原文件");
+                    }else duplicates++;
+                    return;
+                }
+            }
             e.note=(merchant+" "+goods).trim().replaceAll("\\s+"," ");
             if(e.note.length()>60)e.note=e.note.substring(0,60);
             e.hint=kind;

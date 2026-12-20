@@ -72,6 +72,12 @@ fun classify(text:String,custom:Map<String,String>):String{
 }
 
 fun snapshot(db:Ledger,demo:Boolean,c:Context):String{
+    val sql=db.writableDatabase
+    sql.beginTransaction()
+    try{return encodeLedger(db,demo,c).also{sql.setTransactionSuccessful()}}
+    finally{sql.endTransaction()}
+}
+private fun encodeLedger(db:Ledger,demo:Boolean,c:Context):String{
     val rows=JSONArray()
     val tags=mutableMapOf<Long,JSONArray>()
     db.readableDatabase.rawQuery("SELECT t.bill,t.shop,t.chosen,t.seq FROM merchant_tags t JOIN bills b ON t.bill=b.id WHERE b.demo=? AND b.state>=0",arrayOf(if(demo)"1" else "0")).use{cur->
@@ -79,7 +85,7 @@ fun snapshot(db:Ledger,demo:Boolean,c:Context):String{
     }
     db.rows(demo).forEach{r->rows.put(JSONArray(listOf(r.time,r.source,r.cents,r.state,r.similar,r.category,r.note,r.account,r.target,r.refund,r.ref,tags[r.id])))}
     val prefs=JSONObject()
-    c.settings().all.forEach{(key,value)->if(key.startsWith("opening:$demo:")||key.startsWith("budget:$demo:")) prefs.put(key,value)}
+    c.settings().all.forEach{(key,value)->if(key.startsWith("opening:$demo:")||key.startsWith("budget:$demo:")||key.startsWith("sub:$demo:")||key.startsWith("rule:")||key=="learning:$demo") prefs.put(key,value)}
     return JSONObject().put("wallet",JSONArray(c.labels("wallet"))).put("category",JSONArray(c.labels("category"))).put("format","flow-1").put("demo",demo).put("rows",rows).put("settings",prefs).toString()
 }
 fun restore(db:Ledger,demo:Boolean,c:Context,json:String):Int{
@@ -98,6 +104,19 @@ fun restore(db:Ledger,demo:Boolean,c:Context,json:String):Int{
     names("category")
     val accounts=dev.flowledger.accounts+names("wallet")
     for(k in prefs.keys()){
+        if(k.startsWith("sub:$demo:")){
+            val plan=prefs.getString(k)
+            require(k.substringAfterLast(":").length<=20 && plan.substringBefore(":").toInt() in 1..31 && plan.substringAfter(":").toLong() in 1L..9999999999L)
+            if(!c.settings().contains(k))editor.putString(k,plan)
+            continue
+        }
+        if(k.startsWith("rule:")){
+            val label=prefs.getString(k)
+            require(k.removePrefix("rule:").trim().length in 1..24 && validLabel(label))
+            if(!c.settings().contains(k))editor.putString(k,label)
+            continue
+        }
+        if(k=="learning:$demo"){editor.putBoolean(k,prefs.getBoolean(k));continue}
         val v=prefs.getLong(k)
         require(v in -9999999999L..9999999999L)
         require((k.startsWith("opening:$demo:") && k.substringAfterLast(":") in accounts.drop(1)) ||
@@ -107,7 +126,7 @@ fun restore(db:Ledger,demo:Boolean,c:Context,json:String):Int{
     val sql=db.writableDatabase
     sql.beginTransaction()
     try{
-        require(db.rows(demo).isEmpty())
+        require(db.rows(demo,true).isEmpty())
         require(c.settings().all.none{(k,v)->(k.startsWith("opening:$demo:")||k.startsWith("budget:$demo:")) && v!=0L})
         val pendingTags=sortedMapOf<Long,Triple<Long,String,String>>()
         for(i in 0 until rows.length()){
@@ -135,7 +154,7 @@ fun restore(db:Ledger,demo:Boolean,c:Context,json:String):Int{
         pendingTags.values.forEach{(id,name,choice)->Learning.tag(sql,id,name,choice)}
         sql.setTransactionSuccessful()
     }finally{sql.endTransaction()}
-    editor.apply()
+    check(editor.commit()){"账单已恢复，设置写入失败"}
     return rows.length()
 }
 
@@ -174,5 +193,22 @@ fun restore(db:Ledger,demo:Boolean,c:Context,json:String):Int{
                 forget=null
                 changed.intValue++
             }){Text("确认忘记")}},dismissButton={TextButton({forget=null}){Text("取消")}})
+    }
+}
+
+@Composable fun RecycleBin(db:Ledger,demo:Boolean){
+    var open by remember(demo){mutableStateOf(false)}
+    OutlinedButton({open=true},Modifier.fillMaxWidth()){Text("回收站")}
+    if(open){
+        val deleted=remember(demo,changed.intValue){db.trash(demo)}
+        AlertDialog(onDismissRequest={open=false},title={Text("回收站 · "+deleted.size+" 笔")},text={
+            androidx.compose.foundation.lazy.LazyColumn{
+                item{Text("已删除的记录不计入统计或备份。恢复前请核对是否已补记。")}
+                deleted.forEach{(id,label)->item(key=id){
+                    Text(label)
+                    TextButton({db.recover(id,demo);changed.intValue++}){Text("恢复此笔")}
+                }}
+            }
+        },confirmButton={TextButton({open=false}){Text("关闭")}})
     }
 }

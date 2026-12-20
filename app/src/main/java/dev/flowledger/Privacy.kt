@@ -66,7 +66,7 @@ fun MainActivity.authenticate(success:()->Unit,fail:()->Unit){
     }
 }
 
-@Composable fun BackupControl(demo:Boolean,c:Context):@Composable ()->Unit{
+@Composable fun backupControl(demo:Boolean,c:Context):@Composable ()->Unit{
     var result by remember(demo){mutableStateOf("")}
     var uri by remember{mutableStateOf<android.net.Uri?>(null)}
     var saving by remember{mutableStateOf(false)}
@@ -109,7 +109,7 @@ fun MainActivity.authenticate(success:()->Unit,fail:()->Unit){
                                 }
                             }
                         }
-                    }catch(e:Exception){if(saving)"保存失败，请检查文件位置或大小" else "未恢复。请核对密码、文件与空账本条件。"}
+                    }catch(e:Exception){if(e.message=="账单已恢复，设置写入失败")e.message!! else if(saving)"保存失败，请检查文件位置或大小" else "未恢复。请核对密码、文件与空账本条件。"}
                     finally{pass.fill('\u0000');uri=null;busy=false;changed.intValue++}
                 }
             },enabled=!busy && (!saving || (pw.length>=10 && pw==repeat))){Text(if(busy)"处理中…" else "确认")}
@@ -118,7 +118,7 @@ fun MainActivity.authenticate(success:()->Unit,fail:()->Unit){
     return {
         Block{
             Text(if(demo)"模拟账本备份" else "本地账本备份",style=MaterialTheme.typography.titleMedium)
-            Text("加密保存账单、商户与分类样本、期初、预算和自定义名称。恢复后不保留撤销历史。",fontSize=13.sp)
+            Text("包含账单、分类样本、预算、期初、名称、固定计划与共用关键词。恢复时保留现有同名规则和计划。不含回收站、授权、渠道模式及撤销历史。",fontSize=13.sp)
             Row{
                 TextButton({export.launch(if(demo)"Flow-demo.flb" else "Flow-local.flb")}){Text("加密导出")}
                 TextButton({load.launch(arrayOf("*/*"))}){Text("从文件恢复")}

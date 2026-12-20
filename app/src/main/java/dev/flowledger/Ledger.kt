@@ -60,10 +60,15 @@ class Ledger(private val c:Context):SQLiteOpenHelper(c,Store.NAME,Store.open(c),
             arrayOf(System.currentTimeMillis(),n,if(demo)1 else 0,if(to=="信用卡")"信用卡还款" else "转账",from,to))
     }
     fun refund(b:Bill,n:Long){
+        if(b.refund==n)return
         require(n in 0..b.cents && b.target.isEmpty())
         writableDatabase.execSQL("UPDATE bills SET refund=? WHERE id=?",arrayOf(n,b.id))
     }
-    fun remove(id:Long) = writableDatabase.delete("bills","id=?",arrayOf(id.toString()))
+    fun remove(id:Long) = writableDatabase.execSQL("UPDATE bills SET state=-2 WHERE id=? AND state=1",arrayOf(id))
+    fun recover(id:Long,demo:Boolean)=writableDatabase.execSQL("UPDATE bills SET state=1 WHERE id=? AND demo=? AND state=-2",arrayOf(id,if(demo)1 else 0))
+    fun trash(demo:Boolean)=readableDatabase.rawQuery("SELECT id,category,note,cents,stamp FROM bills WHERE demo=? AND state=-2 ORDER BY stamp DESC",arrayOf(if(demo)"1" else "0")).use{cur->
+        buildList{while(cur.moveToNext())add(cur.getLong(0) to (java.time.Instant.ofEpochMilli(cur.getLong(4)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()+" · "+cur.getString(1)+" "+cur.getString(2)+" "+cash(cur.getLong(3))))}
+    }
     fun learning(demo:Boolean)=c.settings().getBoolean("learning:$demo",true)
     fun shops(demo:Boolean)=Learning.read(readableDatabase,demo,learning(demo))
     fun saveBill(id:Long?,demo:Boolean, cents:Long, category:String, note:String, account:String,stamp:Long,merchant:String,picked:Boolean){
@@ -72,6 +77,10 @@ class Ledger(private val c:Context):SQLiteOpenHelper(c,Store.NAME,Store.open(c),
         require(cents!=0L)
         db.beginTransaction()
         try{
+            if(id!=null && !picked && db.rawQuery("SELECT b.id FROM bills b LEFT JOIN merchant_tags t ON t.bill=b.id WHERE b.id=? AND b.demo=? AND b.cents=? AND b.category=? AND b.note=? AND b.account=? AND b.stamp=? AND coalesce(t.shop,'')=?",arrayOf("$id","$book","$cents",category,note.trim(),account,"$stamp",merchant)).use{it.moveToFirst()}){
+                db.setTransactionSuccessful()
+                return
+            }
             val row=if(id!=null){
                 db.compileStatement("UPDATE bills SET cents=?,category=?,note=?,account=?,stamp=? WHERE id=? AND demo=?").use{
                     it.bindLong(1,cents);it.bindString(2,category);it.bindString(3,note.trim())
@@ -128,7 +137,7 @@ class Ledger(private val c:Context):SQLiteOpenHelper(c,Store.NAME,Store.open(c),
             }
         } finally { db.endTransaction() }
     }
-    fun rows(demo:Boolean)=readableDatabase.rawQuery("SELECT id,stamp,source,cents,state,similar,category,note,account,target,refund,ref FROM bills WHERE state>=0 AND demo=? ORDER BY stamp DESC,id DESC",arrayOf(if(demo)"1" else "0")).use {
+    fun rows(demo:Boolean,includeTrash:Boolean=false)=readableDatabase.rawQuery("SELECT id,stamp,source,cents,state,similar,category,note,account,target,refund,ref FROM bills WHERE (state>=0 OR (state=-2 AND CAST(? AS INTEGER)=1)) AND demo=? ORDER BY stamp DESC,id DESC",arrayOf(if(includeTrash)"1" else "0",if(demo)"1" else "0")).use {
         buildList { while(it.moveToNext()) add(Bill(it.getLong(0),it.getLong(1),it.getInt(2),it.getLong(3),it.getInt(4),it.getInt(5)==1,it.getString(6),it.getString(7),it.getString(8),it.getString(9),it.getLong(10),it.getString(11))) }
     }
     fun update(id:Long,state:Int) = writableDatabase.execSQL("UPDATE bills SET state=?,ref=CASE WHEN ?=-1 THEN '' ELSE ref END WHERE id=?",arrayOf(state,state,id))

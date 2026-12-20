@@ -60,6 +60,16 @@ public class ImportCheck {
         String example="交易时间,收/支,当前状态,金额,商品\n2026-01-01 13:00,支出,支付成功,16.00,茶\n2026-01-01 13:00,支出,支付成功,16.00,茶\n";
         Statement noId=Statement.parse(new ByteArrayInputStream(example.getBytes(StandardCharsets.UTF_8)));
         assert noId.entries.size()==2 && check(noId).getItems().stream().allMatch(Candidate::getReview);
+        String row="2026-01-05 12:00:00,支出,支付成功,16.00,演示咖啡,";
+        String hdr="交易时间,收/支,当前状态,金额,交易对方,交易单号\n";
+        Statement missing=Statement.parse(new ByteArrayInputStream((hdr+row+"\n"+row.replace("12:00:00","12:00:01")).getBytes(StandardCharsets.UTF_8)));
+        assert check(missing).getItems().size()==2 && check(missing).getItems().stream().allMatch(Candidate::getReview);
+        Statement conflict=Statement.parse(new ByteArrayInputStream((hdr+row+"wx123456\n"+row.replace("16.00","25.00")+"wx123456").getBytes(StandardCharsets.UTF_8)));
+        assert conflict.entries.isEmpty() && conflict.skipped.size()==2;
+        assert m.suggest("ＡＢ店","",Map.of("A B店","交通"),Map.of("ab店",h)).getCategory().equals("交通");
+        Bill[] many=new Bill[7];
+        for(int j=0;j<7;j++)many[j]=old(t+j*1000,1600,0,1,j==6?"":"fp:"+j);
+        assert check(w,many).getItems().get(0).getMatches().get(0).getRef().isEmpty();
         try{Statement.parse(new ByteArrayInputStream("invalid".getBytes()));throw new AssertionError();}catch(IllegalArgumentException expected){}
         System.out.println("XLSX / CSV / GBK, order IDs, repeated import, missing IDs, pending, bank and manual matching OK");
     }
