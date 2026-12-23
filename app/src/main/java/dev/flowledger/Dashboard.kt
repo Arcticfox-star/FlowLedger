@@ -58,6 +58,7 @@ private val palette=listOf(0xff0f9e82,0xffee9960,0xff698eda,0xffad83ce,0xffd1758
             listOf(1,8,15,22,daily.size).forEach{Text("$it 日",fontSize=11.sp)}
         }
     }
+    Spacer(Modifier.height(15.dp))
     Block{
         Text("支出构成",style=MaterialTheme.typography.titleMedium)
         Box(Modifier.fillMaxWidth().padding(12.dp),contentAlignment=Alignment.Center){

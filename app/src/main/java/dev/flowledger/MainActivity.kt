@@ -165,7 +165,7 @@ class MainActivity:ComponentActivity(){
             if(panel==2) Box(Modifier.padding(horizontal=18.dp)){
                 Choices(listOf("自动","导入","安全","偏好"),section){section=it}
             }
-            LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=18.dp)){
+            LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(15.dp),contentPadding=PaddingValues(top=8.dp,bottom=22.dp)){
             if(panel==0 || panel==3)item{
             MountainCard{
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -203,6 +203,7 @@ class MainActivity:ComponentActivity(){
                         Text((if(spend>limit)"已超出  " else "还可用  ")+cash(kotlin.math.abs(limit-spend)))
                     }
                 }
+                if(pending>0) Spacer(Modifier.height(12.dp))
                 if(pending>0) FilledTonalButton(onClick={panel=1;message=""},modifier=Modifier.fillMaxWidth()){Text("待确认 $pending   ·   全部月份  ›")}
             }
             if(panel==1)item{TextButton(onClick={panel=0;message=""}){Text("‹  首页    /    待确认 $pending")}}
@@ -231,7 +232,7 @@ class MainActivity:ComponentActivity(){
                 }else if(panel==2){
                     when(section){
                         "导入"->{
-                            item{importButton()}
+                            item{Column(verticalArrangement=Arrangement.spacedBy(14.dp)){importButton()}}
                             item{BatchHistory(ledger,demo)}
                         }
                         "安全"->{
@@ -248,16 +249,30 @@ class MainActivity:ComponentActivity(){
                             item{Block{
                                 Text(if(!access)"通知服务 · 未授权" else if(connected)"通知服务 · 已连接" else "通知服务 · 等待连接",fontWeight=FontWeight.Bold)
                                 Text(settings().getString("lastResult",null)?:"尚无匹配的真实通知",fontSize=12.sp)
-                                Text("默认半自动。同额交易两分钟内核对，银行与支付平台交叉通知五分钟，同商户或已导入账单十分钟。",fontSize=13.sp)
-                                Text("半自动先放入待确认，全自动直接入账，疑似重复请核对。",fontSize=13.sp)
+                                Text("先授权，再为每个渠道选择模式。默认半自动，建议先核对几笔。",style=MaterialTheme.typography.bodyMedium)
                                 OutlinedButton(onClick={ask=true}){Text(if(access)"管理通知使用权" else "了解并授权")}
                             }}
                             items(3){i->Block{
                                 Text(sources[i],fontWeight=FontWeight.Bold)
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.SpaceBetween){
-                                    listOf("关闭","半自动","全自动").forEachIndexed{j,s->
-                                        val select={settings().edit().putInt("mode$i",j).apply();changed.intValue++;message=sources[i]+" · "+s}
-                                        if(mode(i)==j) Button(onClick=select){Text(s)} else TextButton(onClick=select){Text(s)}
+                                val modes=listOf("关闭","半自动","全自动")
+                                val active=mode(i)
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    modes.forEachIndexed{j,label->
+                                        val select={settings().edit().putInt("mode$i",j).apply();changed.intValue++;Unit}
+                                        val size=Modifier.weight(1f).heightIn(min=46.dp)
+                                        if(active==j) Button(select,size,contentPadding=PaddingValues(4.dp)){Text(label)}
+                                        else OutlinedButton(select,size,contentPadding=PaddingValues(4.dp)){Text(label)}
+                                    }
+                                }
+                                Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceContainer){
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                        Text(sources[i]+" · "+modes[active],style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                                        Text(when(active){
+                                            0->"不处理这个渠道的新通知。已有账单不变，仍可手动记账。"
+                                            1->"识别到支出后先放入首页「待确认」。核对金额和分类，点「确认入账」才计入支出。可忽略重复项。"
+                                            else->"可信且无重复迹象的支出会直接计入账本。疑似重复或来源待核实的交易仍需在首页确认。"
+                                        },style=MaterialTheme.typography.bodyMedium)
+                                        if(active!=0 && (!access||!connected)) Text(if(!access)"尚未授权，当前不会自动记账。" else "等待通知服务连接。",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }}
@@ -297,7 +312,7 @@ class MainActivity:ComponentActivity(){
                             else -> {
                                 Text("这个月还没有账单",fontWeight=FontWeight.Bold)
                                 Text("开启支付通知监听，记录新消费。旧账可以稍后导入。",fontSize=14.sp)
-                                Row{
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                     Button({section="自动";panel=2}){Text("自动记账")}
                                     TextButton({panel=2;section="导入"}){Text("导入账单")}
                                 }
@@ -306,7 +321,7 @@ class MainActivity:ComponentActivity(){
                     }}
                     items(bills,key={it.id}){r->Block{
                         var expanded by remember(r.id,panel){mutableStateOf(false)}
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             Text(r.category+" · "+r.account+if(r.target.isBlank())"" else " → "+r.target,Modifier.weight(1f))
                             Text((if(r.target.isNotEmpty())"" else if(r.cents<0)"+" else "−")+cash(kotlin.math.abs(r.cents-r.refund)),fontWeight=FontWeight.Bold,color=if(r.cents<0)MaterialTheme.colorScheme.primary else LocalContentColor.current)
                         }
@@ -334,12 +349,12 @@ class MainActivity:ComponentActivity(){
                                 Text(if(expanded)"收起" else "更多")
                                 Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null)
                             }
-                            if(panel==1)Button(onClick={resetFilters();month=YearMonth.from(Instant.ofEpochMilli(r.time).atZone(ZoneId.systemDefault()));ledger.update(r.id,1);changed.intValue++;message="已入账"}){Text("确认入账")}
                         }
+                        if(panel==1)Button(modifier=Modifier.fillMaxWidth(),onClick={resetFilters();month=YearMonth.from(Instant.ofEpochMilli(r.time).atZone(ZoneId.systemDefault()));ledger.update(r.id,1);changed.intValue++;message="已入账"}){Text("确认入账")}
                         if(expanded) {
                             HorizontalDivider()
                             @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(Modifier.fillMaxWidth()){
+                            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(r.target.isEmpty() && r.refund==0L)TextButton(onClick={editId=r.id;adding=true}){Text("编辑")}
                                 if(panel==0 && r.cents>0 && r.target.isEmpty())TextButton({refunding=r}){Text("退款")}
                                 if(panel==0)TextButton(onClick={removing=r}){Text("删除",color=MaterialTheme.colorScheme.error)}
@@ -403,6 +418,6 @@ class MainActivity:ComponentActivity(){
 }
 @Composable fun Block(content:@Composable ColumnScope.()->Unit){
     Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(19.dp)){
-        Column(Modifier.animateContentSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp),content=content)
+        Column(Modifier.animateContentSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
     }
 }

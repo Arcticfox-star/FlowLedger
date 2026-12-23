@@ -28,7 +28,7 @@ fun classify(text:String,custom:Map<String,String>):String{
 }
 
 @Composable fun Choices(names:List<String>,selected:String,pick:(String)->Unit){
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    Row(Modifier.padding(vertical=4.dp).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
         names.forEach{n->FilterChip(selected==n,{pick(n)},{Text(n)})}
     }
 }

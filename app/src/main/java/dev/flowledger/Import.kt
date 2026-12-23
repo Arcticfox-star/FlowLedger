@@ -113,12 +113,41 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
     return YearMonth.from(date(latest))
 }
 
-@Composable fun importControl(demo:Boolean,done:(YearMonth)->Unit):@Composable ()->Unit{
+@Composable fun importControl(demo:Boolean,done:(YearMonth)->Unit):@Composable ColumnScope.()->Unit{
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var preview by remember{mutableStateOf<Preview?>(null)}
     var busy by remember{mutableStateOf(false)}
     var info by remember(demo){mutableStateOf("")}
+    var previous by remember{mutableStateOf<List<Draft>?>(null)}
+    var drafts by remember{mutableStateOf<List<Draft>?>(null)}
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){
+            busy=true
+            info=""
+            scope.launch{
+                try{ drafts=withContext(Dispatchers.IO){readReceipt(c,uri)} }
+                catch(e:Exception){
+                    info=if(e.message?.startsWith("请")==true)e.message!! else "图片读取失败。请选清晰的账单截图（16 MB 以内），长图可分段裁剪。"
+                }finally{busy=false}
+            }
+        }
+    }
+    drafts?.let{rows->
+        ReceiptReview(rows,{drafts=null}){file,edited->
+            previous=edited
+            drafts=null
+            busy=true
+            scope.launch{
+                try{
+                    preview=withContext(Dispatchers.IO){
+                        Ledger(c).use{Preview(file,it.rows(demo,true),c.rules(),it.shops(demo))}
+                    }
+                }catch(e:Exception){previous=null;info="预览失败，未写入账本。请重试。"}
+                finally{busy=false}
+            }
+        }
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){
             busy=true
@@ -144,14 +173,15 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
         val newMoney=selected.filter{r->choices[r.e.line]==0L||r.matches.any{it.id==choices[r.e.line]&&it.state==0}}
         val spend=newMoney.sumOf{it.e.cents.coerceAtLeast(0)}
         val income=newMoney.sumOf{(-it.e.cents).coerceAtLeast(0)}
-        Dialog(onDismissRequest={if(!busy)preview=null},properties=DialogProperties(usePlatformDefaultWidth=false)){
+        fun closePreview(){ if(!busy){preview=null;drafts=previous;previous=null} }
+        Dialog(onDismissRequest={closePreview()},properties=DialogProperties(usePlatformDefaultWidth=false)){
             Surface(Modifier.fillMaxSize()){
                 Column(Modifier.safeDrawingPadding().padding(16.dp)){
                     Text(sources[p.file.source]+" · "+if(demo)"模拟导入" else "本地导入",style=MaterialTheme.typography.titleLarge)
                     Choices(listOf("核对","新增","已跳过"),tab){tab=it}
                     val subset=p.items.filter{it.review==(tab=="核对")}
                     key(tab){
-                        LazyColumn(Modifier.weight(1f)){
+                        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             item{
                                 Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                     listOf("新增" to added.size,"合并" to links,"核对组" to p.items.count{it.review}).forEach{(name,n)->
@@ -163,7 +193,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                                         }
                                     }
                                 }
-                                Text("文件内重复 "+p.file.duplicates+" 笔  ·  跳过 "+(p.skipped.size+p.items.size-selected.size)+" 笔",
+                                Text("本批重复 "+p.file.duplicates+" 笔  ·  跳过 "+(p.skipped.size+p.items.size-selected.size)+" 笔",
                                     Modifier.padding(vertical=4.dp),style=MaterialTheme.typography.bodySmall)
                                 Text("新增支出 "+cash(spend)+"   收入 "+cash(income),fontSize=14.sp)
                                 Text(when(tab){
@@ -182,7 +212,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                                 items(subset,key={it.e.line}){r->
                                     val e=r.e
                                     val action=choices.getValue(e.line)
-                                    HorizontalDivider()
+                                    HorizontalDivider(Modifier.padding(vertical=10.dp))
                                     Text(show(e.time)+"  "+(if(e.cents>0)"支出 " else "收入 ")+cash(abs(e.cents)),fontSize=14.sp)
                                     Text(e.note.ifBlank{"无商户信息"}+" · "+r.category+" · "+e.account+" · 第 "+e.line+" 行")
                                     Text("分类依据 · "+r.reason,fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
@@ -205,7 +235,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                         }
                     }
                     Row{
-                        TextButton({preview=null},enabled=!busy){Text("取消")}
+                        TextButton({closePreview()},enabled=!busy){Text(if(previous!=null)"返回修改" else "取消")}
                         Button({
                             val snapshot=choices.toMap()
                             busy=true
@@ -216,7 +246,7 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
                                     info="导入完成 · 新增 "+added.size+" 笔，合并 $links 笔。请到首页查看。"
                                     done(month)
                                 }catch(e:Exception){info="账本已变化或写入失败，已取消本批次。请重新选择文件。"}
-                                finally{preview=null;busy=false}
+                                finally{preview=null;previous=null;busy=false}
                             }
                         },enabled=selected.isNotEmpty()&&!busy){Text(if(busy)"处理中…" else "确认导入 "+selected.size+" 笔")}
                     }
@@ -226,33 +256,16 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
     }
     return {
         Block{
+            Text("账单截图",style=MaterialTheme.typography.titleMedium)
+            Text("选择微信或支付宝交易详情截图，在本机识别。建议保留完整交易时间、商户和金额。",style=MaterialTheme.typography.bodyMedium)
+            Button({imagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!busy){Text("选择截图识别")}
+            if(info.isNotBlank())Text(info,color=MaterialTheme.colorScheme.primary)
+        }
+        ImportHelp()
+        Block{
             Text("历史账单导入",style=MaterialTheme.typography.titleMedium)
             Text("先解压，再选微信 XLSX / CSV 或支付宝 CSV。预览后写入当前账本，建议先备份。",fontSize=13.sp)
-            Button({picker.launch(arrayOf("*/*"))},Modifier.fillMaxWidth(),enabled=!busy){Text(if(demo)"选择文件 · 模拟账本" else "选择文件 · 本地账本")}
-            if(demo) OutlinedButton(onClick={
-                val now=java.time.LocalDateTime.now()
-                val stamp=now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val label=now.format(shortTime)
-                val csv="交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n"+
-                    "$label,商户消费,演练咖啡,咖啡,支出,16.00,零钱,支付成功,trialA$stamp\n"+
-                    "$label,商户消费,演练书店,书,支出,37.80,零钱,支付成功,trialB$stamp"
-                busy=true
-                scope.launch{
-                    try{
-                        preview=withContext(Dispatchers.IO){
-                            val file=Statement.parse(csv.byteInputStream())
-                            Ledger(c).use{db->
-                                db.add(0,1600L,stamp,"trial:$stamp",true,1,true,"餐饮")
-                                Preview(file,db.rows(true,true),c.rules(),db.shops(true))
-                            }
-                        }
-                        changed.intValue++
-                    }catch(e:Exception){info="演练未完成，请查看模拟账本"}
-                    finally{busy=false}
-                }
-            },enabled=!busy){Text("演练合并与撤销")}
-            if(demo)Text("演练先生成一笔 16 元模拟待确认通知。预览中选合并，再导入 37.80 元新账。取消或撤销后保留模拟通知。",fontSize=13.sp)
-            if(info.isNotBlank())Text(info)
+            Button({picker.launch(arrayOf("*/*"))},Modifier.fillMaxWidth(),enabled=!busy){Text("选择账单文件")}
         }
     }
 }

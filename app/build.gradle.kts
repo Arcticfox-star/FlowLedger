@@ -15,8 +15,8 @@ android {
         applicationId = "dev.flowledger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.0.1"
+        versionCode = 12
+        versionName = "1.0.2"
     }
     buildTypes {
         getByName("release") {
@@ -27,6 +27,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
     implementation("androidx.sqlite:sqlite:2.4.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
@@ -34,4 +35,3 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material3:material3")
 }
-

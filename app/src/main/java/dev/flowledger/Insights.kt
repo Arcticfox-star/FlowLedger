@@ -93,6 +93,7 @@ fun Bill.matchesFilters(q:String,type:String,day:Int):Boolean{
         }
         Text("应用锁启用时，防截屏同时生效。",fontSize=12.sp)
     }
+    Spacer(Modifier.height(15.dp))
     Block{
         Text("固定支出与订阅",style=MaterialTheme.typography.titleMedium)
         Text("每月预计 "+cash(plans.values.sumOf{it.toString().substringAfter(":").toLong()})+" · 仅作计划，不自动扣费或入账",fontSize=13.sp)
@@ -104,7 +105,7 @@ fun Bill.matchesFilters(q:String,type:String,day:Int):Boolean{
             TextButton({c.settings().edit().remove(key).apply();changed.intValue++}){Text("移除计划")}
         }
         OutlinedTextField(name,{name=it.take(20)},label={Text("名称")},singleLine=true)
-        Row{
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             OutlinedTextField(value,{value=it},label={Text("金额")},modifier=Modifier.weight(1f),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)
             OutlinedTextField(day,{day=it.take(2)},label={Text("每月几号")},modifier=Modifier.weight(1f),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
         }

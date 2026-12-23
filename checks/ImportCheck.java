@@ -14,6 +14,7 @@ public class ImportCheck {
         return new Preview(s,Arrays.asList(bills),Collections.emptyMap());
     }
     public static void main(String[] args)throws Exception{
+        ReceiptCheck.main(args);
         Statement w=load("wechat.xlsx"),csv=load("wechat.csv"),a=load("alipay.csv");
         assert w.source==0 && a.source==1 && csv.source==0;
         assert w.entries.size()==2 && w.duplicates==1 && w.skipped.size()==1;

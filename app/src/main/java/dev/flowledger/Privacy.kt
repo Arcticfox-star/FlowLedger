@@ -119,7 +119,7 @@ fun MainActivity.authenticate(success:()->Unit,fail:()->Unit){
         Block{
             Text(if(demo)"模拟账本备份" else "本地账本备份",style=MaterialTheme.typography.titleMedium)
             Text("包含账单、分类样本、预算、期初、名称、固定计划与共用关键词。恢复时保留现有同名规则和计划。不含回收站、授权、渠道模式及撤销历史。",fontSize=13.sp)
-            Row{
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 TextButton({export.launch(if(demo)"Flow-demo.flb" else "Flow-local.flb")}){Text("加密导出")}
                 TextButton({load.launch(arrayOf("*/*"))}){Text("从文件恢复")}
             }
