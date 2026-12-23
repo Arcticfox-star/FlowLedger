@@ -31,7 +31,12 @@ internal class Preview @JvmOverloads constructor(val file:Statement,val old:List
 
         val uncertain=mutableSetOf<Int>()
         val recent=mutableMapOf<Pair<Long,String>,Statement.Entry>()
+        val minuteAmounts=mutableMapOf<Pair<Long,Long>,Int>()
         for(row in file.entries.sortedBy{it.time}){
+            if(row.key.startsWith("fp:") && row.hint=="截图"){
+                val first=minuteAmounts.put(row.cents to (row.time/60000),row.line)
+                if(first!=null){uncertain.add(first);uncertain.add(row.line)}
+            }
             val group=row.cents to Merchants.key(row.merchant.orEmpty())
             val last=recent.put(group,row)
             if(last!=null && row.time-last.time<=600000 && (last.key.startsWith("fp:")||row.key.startsWith("fp:"))){
@@ -119,16 +124,17 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
     var preview by remember{mutableStateOf<Preview?>(null)}
     var busy by remember{mutableStateOf(false)}
     var info by remember(demo){mutableStateOf("")}
-    var previous by remember{mutableStateOf<List<Draft>?>(null)}
-    var drafts by remember{mutableStateOf<List<Draft>?>(null)}
-    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null){
+    var previous by remember{mutableStateOf<ScanBatch?>(null)}
+    var drafts by remember{mutableStateOf<ScanBatch?>(null)}
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
+        if(uris.size>10)info="一次最多选择 10 张，请分批导入。"
+        else if(uris.isNotEmpty()){
             busy=true
             info=""
             scope.launch{
-                try{ drafts=withContext(Dispatchers.IO){readReceipt(c,uri)} }
+                try{ drafts=withContext(Dispatchers.IO){readScreens(c,uris)} }
                 catch(e:Exception){
-                    info=if(e.message?.startsWith("请")==true)e.message!! else "图片读取失败。请选清晰的账单截图（16 MB 以内），长图可分段裁剪。"
+                    info=if(e is IllegalArgumentException && e.message?.startsWith("请")==true)e.message!! else "截图读取失败，请分批重试。"
                 }finally{busy=false}
             }
         }
@@ -257,8 +263,8 @@ private fun commit(db:Ledger,demo:Boolean,p:Preview,choices:Map<Int,Long>):YearM
     return {
         Block{
             Text("账单截图",style=MaterialTheme.typography.titleMedium)
-            Text("选择微信或支付宝交易详情截图，在本机识别。建议保留完整交易时间、商户和金额。",style=MaterialTheme.typography.bodyMedium)
-            Button({imagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!busy){Text("选择截图识别")}
+            Text("同一平台一次可选 1–10 张，按交易行识别时间。保留日期标题、商户和金额，跨图重叠项会先核对。",style=MaterialTheme.typography.bodyMedium)
+            Button({imagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!busy){Text("选择截图（可多选）")}
             if(info.isNotBlank())Text(info,color=MaterialTheme.colorScheme.primary)
         }
         ImportHelp()

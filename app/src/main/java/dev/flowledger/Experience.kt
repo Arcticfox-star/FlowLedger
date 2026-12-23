@@ -1,7 +1,10 @@
 package dev.flowledger
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import kotlin.math.roundToInt
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
@@ -44,41 +48,61 @@ private val pine=Color(0xff087763)
 
 internal data class Lesson(val panel:Int,val title:String,val hint:String)
 internal val lessons=listOf(
-    Lesson(0,"欢迎使用拾帐","上方查看本月收支和预算。点右上角「自动记账」记录新消费，也可以点底部 ＋ 手动记一笔。"),
-    Lesson(2,"先开启支付通知监听","在「我的 → 自动」点「了解并授权」，在系统中允许拾帐读取通知。按渠道选择半自动（先确认）或全自动（直接入账）。"),
-    Lesson(2,"有旧账？按需导入","在「我的 → 导入」选截图，或按教程导出微信、支付宝账单文件。先核对识别结果和重复项，再确认。"),
-    Lesson(3,"查看消费趋势","在「统计」切换月份，点日历中的日期查看当天明细。"),
-    Lesson(4,"核对账户余额","在「资产」设置期初余额、记录转账。以后可从「我的 → 偏好」重新查看引导。")
+    Lesson(0,"自动记账","点这里管理支付通知。你可以为每个渠道单独选择半自动或全自动。"),
+    Lesson(2,"通知使用权","点「了解并授权」，阅读说明后再决定是否允许拾帐读取通知。"),
+    Lesson(2,"导入旧账","在这里多选同一平台的截图，或按教程导入账单文件。确认前先检查重复。"),
+    Lesson(0,"手动补记","点加号录入收支，也能修改日期、账户和分类。"),
+    Lesson(3,"查看统计","在消费日历点选日期，查看当天明细。"),
+    Lesson(4,"管理资产","在这里设置期初余额、核对账户和记录转账。")
 )
 
-@Composable internal fun GuideOverlay(step:Int,move:(Int)->Unit,finish:(Boolean)->Unit){
+@Composable internal fun GuideOverlay(step:Int,target:Rect?,access:Boolean,move:(Int)->Unit,finish:(Boolean)->Unit){
     val lesson=lessons[step]
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest={if(step>0)move(step-1) else finish(false)},
-        properties=androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside=false,usePlatformDefaultWidth=false)
-    ){
-        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(14.dp),contentAlignment=Alignment.BottomCenter){
-            Surface(Modifier.widthIn(max=480.dp).fillMaxWidth(),shape=RoundedCornerShape(24.dp),shadowElevation=10.dp){
-                Column(Modifier.padding(horizontal=20.dp,vertical=12.dp)){
+    val hint=if(step!=1 || !access) lesson.hint else if(connected)
+        "通知服务已连接。半自动需要确认，全自动会直接记下可信且不重复的支出。"
+        else "已授权，正在等待系统连接。若长时间未连接，点这里检查通知使用权。"
+    BackHandler { if(step>0)move(step-1) else finish(false) }
+    var origin by remember{mutableStateOf(Offset.Zero)}
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned{origin=it.positionInRoot()}
+        .pointerInput(Unit){awaitPointerEventScope{while(true)awaitPointerEvent().changes.forEach{it.consume()}}}){
+        val density=androidx.compose.ui.platform.LocalDensity.current
+        val w=constraints.maxWidth
+        val h=constraints.maxHeight
+        val gap=with(density){12.dp.roundToPx()}
+        val point=target?.center?.minus(origin)?:Offset(w/2f,0f)
+        val radius=if(target==null)0f else minOf(target.size.maxDimension/2+gap*.55f,w*.45f,h*.25f)
+        val inset=minOf(radius+gap*.15f,w/2f,h/2f)
+        val center=Offset(point.x.coerceIn(inset,w-inset),point.y.coerceIn(inset,h-inset))
+        Canvas(Modifier.fillMaxSize()){
+            val hole=Path().apply{addOval(Rect(center,radius))}
+            clipPath(hole,ClipOp.Difference){
+                drawRect(Color.Black.copy(alpha=.56f))
+            }
+            if(radius>0)drawCircle(Color(0xff94f6ce),radius,center,style=Stroke(3.dp.toPx()))
+        }
+        val below=center.y<h/2f
+        val edge=if(below)center.y+radius+gap else center.y-radius-gap
+        val room=if(below)h-edge else edge
+        val available=with(density){(room-gap).coerceAtLeast(1f).toDp()}
+        key(step){
+            Surface(Modifier.padding(horizontal=12.dp)
+                .layout{measurable,c->
+                    val box=measurable.measure(c.copy(minWidth=0,minHeight=0))
+                    val x=(center.x-box.width/2-gap).roundToInt().coerceIn(0,(w-box.width-2*gap).coerceAtLeast(0))
+                    val y=(if(below)edge else edge-box.height).roundToInt().coerceIn(0,(h-box.height).coerceAtLeast(0))
+                    layout(c.maxWidth,c.maxHeight){box.place(x,y)}
+                }.widthIn(max=300.dp).heightIn(max=available)
+                .semantics{paneTitle=lesson.title},shape=RoundedCornerShape(20.dp),shadowElevation=5.dp){
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=6.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        Text("${step+1} / ${lessons.size}",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
+                        Text("${step+1}/${lessons.size}   "+lesson.title,Modifier.weight(1f),fontWeight=FontWeight.Bold)
                         TextButton({finish(false)}){Text("跳过")}
                     }
-                    key(step){
-                        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())){
-                            Text(lesson.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            Text(lesson.hint,lineHeight=23.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        if(step>0) TextButton({move(step-1)}){Text("上一步")}
+                    Text(hint,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        if(step>0)TextButton({move(step-1)}){Text("上一步")}
                         val last=step==lessons.lastIndex
-                        Button({if(last)finish(true) else move(step+1)},Modifier.weight(1f)){
-                            Text(if(last)"去设置自动记账" else "下一步")
-                        }
+                        Button({if(last)finish(false) else move(step+1)},Modifier.weight(1f)){Text(if(last)"完成" else "下一步")}
                     }
                 }
             }
@@ -86,14 +110,14 @@ internal val lessons=listOf(
     }
 }
 
-@Composable fun LedgerNav(panel:Int,select:(Int)->Unit){
+@Composable fun LedgerNav(panel:Int,anchor:(Int)->Modifier,select:(Int)->Unit){
     NavigationBar(containerColor=MaterialTheme.colorScheme.surface,windowInsets=WindowInsets(0)){
         listOf("首页" to 0,"统计" to 3,"记一笔" to -1,"资产" to 4,"我的" to 2).forEach{(label,id)->
-            if(id<0) FloatingActionButton({select(id)},containerColor=pine,contentColor=Color.White,
+            if(id<0) FloatingActionButton({select(id)},modifier=anchor(3),containerColor=pine,contentColor=Color.White,
                 elevation=FloatingActionButtonDefaults.elevation(2.dp)){
                 Icon(Icons.Default.Add,label,Modifier.size(30.dp))
             } else NavigationBarItem(
-                selected=panel==id || (id==0 && panel==1),onClick={select(id)},
+                modifier=when(id){3->anchor(4);4->anchor(5);else->Modifier},selected=panel==id || (id==0 && panel==1),onClick={select(id)},
                 icon={NavIcon(id)},label={Text(label)}
             )
         }

@@ -23,6 +23,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.util.*
@@ -155,15 +157,20 @@ class MainActivity:ComponentActivity(){
             }
         }
         LaunchedEffect(panel,demo,month,day,section){list.scrollToItem(0)}
-        Column(Modifier.safeDrawingPadding()){
+        var focus by remember(step,welcome){mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)}
+        fun anchor(id:Int)=if(welcome && id==step)Modifier.onGloballyPositioned{
+            focus=it.boundsInRoot().takeUnless{r->r.isEmpty}
+        } else Modifier
+        Box(Modifier.fillMaxSize().safeDrawingPadding()){
+        Column(if(welcome) Modifier.fillMaxSize().clearAndSetSemantics{} else Modifier.fillMaxSize()){
             Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                 Text(listOf("拾帐","待确认","我的","统计","资产")[panel],fontWeight=FontWeight.Bold,fontSize=25.sp)
                 Spacer(Modifier.weight(1f))
                 if(panel==2) IconButton({showLesson(0)}){Icon(Icons.Default.Info,"新手引导")}
-                if(panel==0) TextButton({section="自动";panel=2}){Text("自动记账")}
+                if(panel==0) TextButton({section="自动";panel=2},anchor(0)){Text("自动记账")}
             }
             if(panel==2) Box(Modifier.padding(horizontal=18.dp)){
-                Choices(listOf("自动","导入","安全","偏好"),section){section=it}
+                Choices(listOf("自动","导入","安全","偏好"),section,anchor(2)){section=it}
             }
             LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(15.dp),contentPadding=PaddingValues(top=8.dp,bottom=22.dp)){
             if(panel==0 || panel==3)item{
@@ -250,7 +257,7 @@ class MainActivity:ComponentActivity(){
                                 Text(if(!access)"通知服务 · 未授权" else if(connected)"通知服务 · 已连接" else "通知服务 · 等待连接",fontWeight=FontWeight.Bold)
                                 Text(settings().getString("lastResult",null)?:"尚无匹配的真实通知",fontSize=12.sp)
                                 Text("先授权，再为每个渠道选择模式。默认半自动，建议先核对几笔。",style=MaterialTheme.typography.bodyMedium)
-                                OutlinedButton(onClick={ask=true}){Text(if(access)"管理通知使用权" else "了解并授权")}
+                                OutlinedButton(onClick={ask=true},modifier=anchor(1)){Text(if(access)"管理通知使用权" else "了解并授权")}
                             }}
                             items(3){i->Block{
                                 Text(sources[i],fontWeight=FontWeight.Bold)
@@ -365,7 +372,7 @@ class MainActivity:ComponentActivity(){
                 }
             }
             SnackbarHost(feedback)
-            LedgerNav(panel){id->
+            LedgerNav(panel,::anchor){id->
                 when{
                     id<0->{editId=null;adding=true}
                     id==panel->scope.launch{list.animateScrollToItem(0)}
@@ -373,7 +380,8 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
-        if(welcome) GuideOverlay(step,::showLesson,::finishGuide)
+        if(welcome) GuideOverlay(step,focus,access,::showLesson,::finishGuide)
+        }
         if(transfer) MoveMoney({transfer=false}){from,to,n->
             ledger.transfer(demo,from,to,n)
             changed.intValue++

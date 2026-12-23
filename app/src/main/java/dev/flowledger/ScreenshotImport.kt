@@ -6,6 +6,9 @@ import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.*
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -17,7 +20,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 
-internal data class Draft(val shop:String="",val money:String="",val time:String="",val kind:String=""){
+internal data class Draft @JvmOverloads constructor(val shop:String="",val money:String="",val time:String="",val kind:String="",val image:Int=0){
     fun valid()=shop.isNotBlank() && kind in listOf("支出","收入") &&
         Amount.parse(money,false)>0 && Receipt.timestamp(time) in 1..System.currentTimeMillis()
 }
@@ -33,7 +36,20 @@ internal fun readReceipt(context:Context,uri:Uri):List<Draft>{
         val reader=TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         try{
             val result=Tasks.await(reader.process(InputImage.fromBitmap(bitmap,0)))
-            val lines=result.textBlocks.flatMap{it.lines}.sortedBy{it.boundingBox?.centerY()}.map{it.text}
+            // Rejoin columns split by OCR, without combining adjacent baselines.
+            val lines=mutableListOf<String>()
+            val group=mutableListOf<com.google.mlkit.vision.text.Text.Line>()
+            fun flush(){
+                if(group.isNotEmpty())lines+=group.sortedBy{it.boundingBox?.left}.joinToString(" "){it.text}
+                group.clear()
+            }
+            for(line in result.textBlocks.flatMap{it.lines}.sortedBy{it.boundingBox?.centerY()}){
+                val first=group.firstOrNull()?.boundingBox
+                val next=line.boundingBox
+                if(first==null||next==null||kotlin.math.abs(first.centerY()-next.centerY())>minOf(first.height(),next.height())*.55f)flush()
+                group+=line
+            }
+            flush()
             val rows=Receipt.scan(lines)
             require(rows.size<=30){"请将长截图裁成每张最多 30 笔后重试。"}
             return rows.map{Draft(it[0].take(32),it[1],it[2],it[3])}
@@ -41,8 +57,45 @@ internal fun readReceipt(context:Context,uri:Uri):List<Draft>{
     }finally{bitmap.recycle()}
 }
 
+internal data class ScanBatch(val rows:List<Draft>,val overlaps:List<Draft>,val message:String)
+
+internal fun combineScreens(input:List<Draft>,message:String=""):ScanBatch{
+    val kept=mutableListOf<Draft>()
+    val overlaps=mutableListOf<Draft>()
+    val counts=mutableMapOf<String,Int>()
+    for(image in input.groupBy{it.image}.values){
+        val seen=mutableMapOf<String,Int>()
+        for(row in image){
+            val shop=Merchants.key(row.shop)
+            val id="$shop|${Receipt.timestamp(row.time)}|${Amount.parse(row.money,row.kind=="收入")}"
+            val occurrence=seen.getOrDefault(id,0)+1
+            seen[id]=occurrence
+            if(row.valid() && shop.isNotEmpty() && occurrence<=counts.getOrDefault(id,0))overlaps+=row else kept+=row
+        }
+        seen.forEach{(id,n)->counts[id]=maxOf(n,counts.getOrDefault(id,0))}
+    }
+    return ScanBatch(kept,overlaps,message)
+}
+
+internal suspend fun readScreens(c:Context,uris:List<Uri>):ScanBatch{
+    val rows=mutableListOf<Draft>()
+    val errors=mutableListOf<String>()
+    for((index,uri) in uris.withIndex()){
+        currentCoroutineContext().ensureActive()
+        try{
+            val parsed=readReceipt(c,uri)
+            if(parsed.isEmpty())errors+="第 ${index+1} 张未识别到金额"
+            else rows.addAll(parsed.map{it.copy(image=index+1)})
+        }catch(e:Exception){
+            errors+="第 ${index+1} 张"+if(e is IllegalArgumentException && e.message?.startsWith("请")==true)e.message!! else "读取失败"
+        }
+    }
+    require(rows.size<=120){"请分批选择，每批最多 120 笔候选。"}
+    return combineScreens(rows,errors.joinToString("；"))
+}
+
 internal fun screenshotStatement(channel:Int,rows:List<Draft>)=Statement().apply{
-    require(channel in 0..1 && rows.size in 1..30)
+    require(channel in 0..1 && rows.size in 1..120)
     source=channel
     rows.forEachIndexed{i,r->
         require(r.valid())
@@ -51,7 +104,7 @@ internal fun screenshotStatement(channel:Int,rows:List<Draft>)=Statement().apply
             merchant=r.shop.trim()
             time=Receipt.timestamp(r.time)
             cents=Amount.parse(r.money,r.kind=="收入")
-            hint=""
+            hint="截图"
             note=merchant
             account="未分配"
             key="fp:"+Statement.hash("screen|$channel|$time|$cents|$merchant")
@@ -59,9 +112,11 @@ internal fun screenshotStatement(channel:Int,rows:List<Draft>)=Statement().apply
     }
 }
 
-@Composable internal fun ReceiptReview(initial:List<Draft>,cancel:()->Unit,accept:(Statement,List<Draft>)->Unit){
+@Composable internal fun ReceiptReview(batch:ScanBatch,cancel:()->Unit,accept:(Statement,ScanBatch)->Unit){
     var channel by remember{mutableIntStateOf(-1)}
-    val rows=remember{mutableStateListOf<Draft>().apply{addAll(initial.ifEmpty{listOf(Draft())})}}
+    val rows=remember{mutableStateListOf<Draft>().apply{addAll(batch.rows.ifEmpty{listOf(Draft())})}}
+    var hidden by remember{mutableStateOf(batch.overlaps)}
+    val scroll=rememberLazyListState()
     Dialog(onDismissRequest=cancel,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=16.dp)){
@@ -69,14 +124,21 @@ internal fun screenshotStatement(channel:Int,rows:List<Draft>)=Statement().apply
                     Text("核对截图",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
                     TextButton(cancel){Text("取消")}
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                    Text(if(initial.isEmpty())"没有识别到明确金额。可手动补全，或取消后选择更清晰的截图。" else
-                        "找到 ${initial.size} 条候选。请逐笔核对，删除汇总、退款、转账和无效记录。时间不明确时请按原单填写。")
-                    Choices(sources.take(2),sources.getOrNull(channel).orEmpty()){channel=sources.indexOf(it)}
-                    rows.forEachIndexed{i,row->
+                LazyColumn(Modifier.weight(1f),state=scroll,verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    item{
+                        if(batch.message.isNotEmpty())Text(batch.message,color=MaterialTheme.colorScheme.error)
+                        Text("共 ${rows.size} 笔候选，请选择本批平台。年份缺失按最近日期推算，今天、昨天按导入日计算。请核对旧图日期及收支，移除汇总和退款。")
+                        if(hidden.isNotEmpty()){
+                            TextButton({rows.addAll(hidden);hidden=emptyList()}){
+                                Text("已折叠 ${hidden.size} 笔跨图重叠 · 展开核对")
+                            }
+                        }
+                        Choices(sources.take(2),sources.getOrNull(channel).orEmpty()){channel=sources.indexOf(it)}
+                    }
+                    itemsIndexed(rows){i,row->
                         Block{
                             Row(verticalAlignment=Alignment.CenterVertically){
-                                Text("第 ${i+1} 笔",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                                Text((if(row.image>0)"图 "+row.image+" · " else "")+"第 ${i+1} 笔",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                                 if(rows.size>1)TextButton({rows.removeAt(i)}){Text("移除")}
                             }
                             Choices(listOf("支出","收入"),row.kind){rows[i]=rows[i].copy(kind=it)}
@@ -87,10 +149,10 @@ internal fun screenshotStatement(channel:Int,rows:List<Draft>)=Statement().apply
                                 label={Text("交易时间")},supportingText={Text("例如 2026-03-08 14:30，不能晚于现在")},isError=row.time.isNotBlank()&&Receipt.timestamp(row.time) !in 1..System.currentTimeMillis())
                         }
                     }
-                    if(rows.size<30)OutlinedButton({rows.add(Draft())},Modifier.fillMaxWidth()){Text("补一笔漏识别的交易")}
+                    if(rows.size+hidden.size<120)item{OutlinedButton({rows.add(Draft())},Modifier.fillMaxWidth()){Text("补一笔漏识别的交易")}}
                 }
                 val incomplete=rows.indexOfFirst{!it.valid()}
-                Button({accept(screenshotStatement(channel,rows),rows.toList())},Modifier.fillMaxWidth().padding(vertical=10.dp),enabled=channel>=0&&incomplete<0){
+                Button({accept(screenshotStatement(channel,rows),ScanBatch(rows.toList(),hidden,batch.message))},Modifier.fillMaxWidth().padding(vertical=10.dp),enabled=channel>=0&&incomplete<0){
                     Text(when{channel<0->"请选择微信支付或支付宝";incomplete>=0->"请补全第 ${incomplete+1} 笔";else->"检查重复并预览"})
                 }
             }

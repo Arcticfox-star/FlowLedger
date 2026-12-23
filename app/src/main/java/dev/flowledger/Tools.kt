@@ -27,9 +27,9 @@ fun classify(text:String,custom:Map<String,String>):String{
     return "未分类"
 }
 
-@Composable fun Choices(names:List<String>,selected:String,pick:(String)->Unit){
+@Composable fun Choices(names:List<String>,selected:String,modifier:Modifier=Modifier,pick:(String)->Unit){
     Row(Modifier.padding(vertical=4.dp).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-        names.forEach{n->FilterChip(selected==n,{pick(n)},{Text(n)})}
+        names.forEach{n->FilterChip(selected==n,{pick(n)},{Text(n)},modifier=if(n=="导入")modifier else Modifier)}
     }
 }
 @Composable fun MoveMoney(close:()->Unit,save:(String,String,Long)->Unit){
