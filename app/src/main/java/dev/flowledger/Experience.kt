@@ -42,48 +42,45 @@ private val pine=Color(0xff087763)
     }
 }
 
-private data class Lesson(val title:String,val hint:String,val label:String,val value:String,val foot:String)
-private val lessons=listOf(
-    Lesson("从第一笔开始","点底部的 ＋，输入金额、选好分类，再点保存。想先练习，可以在首页右上角切换到模拟账本。",
-        "餐饮   ·   午餐","− ¥ 26.00","首页   /   记一笔"),
-    Lesson("自动记账，由你决定","在「我的 → 自动」按渠道选择模式。半自动会先放进待确认，全自动可直接入账。只有你主动授权后，拾账才能读取支付通知。",
-        "微信支付   ·   半自动","待确认  1 笔","核对金额后，点确认入账"),
-    Lesson("旧账也能带回来","在「我的 → 导入」选择微信或支付宝账单。先看预览，核对疑似重复项。需要撤销时，从导入历史选择批次。",
-        "历史账单   ·   12 笔","新增  10 笔","另有 2 笔需要核对")
+internal data class Lesson(val panel:Int,val title:String,val hint:String)
+internal val lessons=listOf(
+    Lesson(0,"欢迎使用拾帐","上方查看本月收支和预算。点右上角「自动记账」记录新消费，也可以点底部 ＋ 手动记一笔。"),
+    Lesson(2,"先开启支付通知监听","在「我的 → 自动」点「了解并授权」，在系统中允许拾帐读取通知。按渠道选择半自动（先确认）或全自动（直接入账）。"),
+    Lesson(2,"有旧账？按需导入","在「我的 → 导入」选择解压后的微信 XLSX、CSV 或支付宝 CSV。预览并核对重复项后再确认。只记新消费可跳过。"),
+    Lesson(3,"查看消费趋势","在「统计」切换月份，点日历中的日期查看当天明细。"),
+    Lesson(4,"核对账户余额","在「资产」设置期初余额、记录转账。以后可从「我的 → 偏好」重新查看引导。")
 )
 
-@Composable fun Welcome(replay:Boolean,finish:()->Unit){
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    BackHandler { if(step>0) step-- else finish() }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=24.dp)){
-        Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically){
-            Text("拾账",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            TextButton(finish){Text(if(replay)"关闭引导" else "跳过")}
-        }
-        Crossfade(step,Modifier.weight(1f),label="新手引导"){index->
-            val lesson=lessons[index]
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=20.dp),
-                verticalArrangement=Arrangement.Center){
-                MountainCard{
-                    Text("示例    /    "+lesson.label,color=Color.White)
-                    Spacer(Modifier.height(34.dp))
-                    Text(lesson.value,color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Bold)
-                    Spacer(Modifier.height(30.dp))
-                    Text(lesson.foot,color=Color.White,style=MaterialTheme.typography.bodyMedium)
+@Composable internal fun GuideOverlay(step:Int,move:(Int)->Unit,finish:(Boolean)->Unit){
+    val lesson=lessons[step]
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest={if(step>0)move(step-1) else finish(false)},
+        properties=androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside=false,usePlatformDefaultWidth=false)
+    ){
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(14.dp),contentAlignment=Alignment.BottomCenter){
+            Surface(Modifier.widthIn(max=480.dp).fillMaxWidth(),shape=RoundedCornerShape(24.dp),shadowElevation=10.dp){
+                Column(Modifier.padding(horizontal=20.dp,vertical=12.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Text("${step+1} / ${lessons.size}",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        TextButton({finish(false)}){Text("跳过")}
+                    }
+                    key(step){
+                        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())){
+                            Text(lesson.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            Text(lesson.hint,lineHeight=23.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        if(step>0) TextButton({move(step-1)}){Text("上一步")}
+                        val last=step==lessons.lastIndex
+                        Button({if(last)finish(true) else move(step+1)},Modifier.weight(1f)){
+                            Text(if(last)"去设置自动记账" else "下一步")
+                        }
+                    }
                 }
-                Spacer(Modifier.height(32.dp))
-                Text("0"+(index+1)+"   /   03",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Text(lesson.title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-                Spacer(Modifier.height(14.dp))
-                Text(lesson.hint,lineHeight=27.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Row(Modifier.padding(vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            if(step>0) OutlinedButton({step--},Modifier.heightIn(min=52.dp)){Text("上一步")}
-            Button({if(step<lessons.lastIndex) step++ else finish()},Modifier.weight(1f).heightIn(min=52.dp)){
-                Text(if(step<lessons.lastIndex)"下一步" else if(replay)"完成" else "进入拾账")
             }
         }
     }

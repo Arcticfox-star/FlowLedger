@@ -44,7 +44,7 @@ fun validLabel(name:String)=name.length in 1..12 && name.none{it==':' || it.isIS
 @Suppress("DEPRECATION")
 fun MainActivity.authenticate(success:()->Unit,fail:()->Unit){
     if(Build.VERSION.SDK_INT<29 || !getSystemService(KeyguardManager::class.java).isDeviceSecure){fail();return}
-    BiometricPrompt.Builder(this).setTitle("解锁拾账").setDeviceCredentialAllowed(true).build()
+    BiometricPrompt.Builder(this).setTitle("解锁拾帐").setDeviceCredentialAllowed(true).build()
         .authenticate(CancellationSignal(),mainExecutor,object:BiometricPrompt.AuthenticationCallback(){
             override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){success()}
             override fun onAuthenticationError(code:Int,msg:CharSequence){fail()}

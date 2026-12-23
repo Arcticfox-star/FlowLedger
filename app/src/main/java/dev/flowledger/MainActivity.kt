@@ -62,7 +62,7 @@ class MainActivity:ComponentActivity(){
             MaterialTheme(colorScheme=ledgerColors()) {
                 Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                     if(locked)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
-                        Button({authenticate({locked=false},{})}){Text("解锁拾账")}
+                        Button({authenticate({locked=false},{})}){Text("解锁拾帐")}
                     }else if(ready==1)Screen()
                     else Box(Modifier.padding(24.dp),contentAlignment=Alignment.Center){
                         Text(if(ready==0)"正在打开加密账本…" else "账本无法打开。请保留应用数据，勿卸载或清空。")
@@ -72,18 +72,23 @@ class MainActivity:ComponentActivity(){
         }
     }
     @Composable private fun Screen(){
-        var demo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val demo=false
         var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-        var section by rememberSaveable { mutableStateOf("导入") }
+        var section by rememberSaveable { mutableStateOf("自动") }
         var welcome by rememberSaveable { mutableStateOf(!settings().getBoolean("guideComplete",false)) }
-        if(welcome){
-            Welcome(settings().getBoolean("guideComplete",false)){
-                settings().edit().putBoolean("guideComplete",true).apply()
-                welcome=false
-            }
-            return
+        var step by rememberSaveable { mutableIntStateOf(0) }
+        fun showLesson(index:Int){
+            step=index
+            panel=lessons[index].panel
+            section=if(index==2)"导入" else "自动"
+            welcome=true
         }
-        var clearDemo by remember { mutableStateOf(false) }
+        fun finishGuide(setup:Boolean){
+            settings().edit().putBoolean("guideComplete",true).apply()
+            welcome=false
+            section="自动"
+            panel=if(setup)2 else 0
+        }
         var message by remember { mutableStateOf("") }
         var ask by remember { mutableStateOf(false) }
         var editId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -152,21 +157,19 @@ class MainActivity:ComponentActivity(){
         LaunchedEffect(panel,demo,month,day,section){list.scrollToItem(0)}
         Column(Modifier.safeDrawingPadding()){
             Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
-                Text(listOf("拾账","待确认","我的","统计","资产")[panel],fontWeight=FontWeight.Bold,fontSize=25.sp)
+                Text(listOf("拾帐","待确认","我的","统计","资产")[panel],fontWeight=FontWeight.Bold,fontSize=25.sp)
                 Spacer(Modifier.weight(1f))
-                if(panel==2) IconButton({welcome=true}){Icon(Icons.Default.Info,"新手引导")}
-                TextButton(onClick={demo=!demo;panel=0;month=YearMonth.now();message=""}){
-                    Text(if(demo)"模拟中 · 返回真实账本" else "模拟测试 →")
-                }
+                if(panel==2) IconButton({showLesson(0)}){Icon(Icons.Default.Info,"新手引导")}
+                if(panel==0) TextButton({section="自动";panel=2}){Text("自动记账")}
             }
             if(panel==2) Box(Modifier.padding(horizontal=18.dp)){
-                Choices(listOf("导入","自动","安全","偏好"),section){section=it}
+                Choices(listOf("自动","导入","安全","偏好"),section){section=it}
             }
             LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=18.dp)){
             if(panel==0 || panel==3)item{
             MountainCard{
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(if(demo)"模拟支出" else "月支出",Modifier.weight(1f),color=Color.White)
+                    Text("月支出",Modifier.weight(1f),color=Color.White)
                     IconButton(onClick={month=month.minusMonths(1)}){
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"上个月",tint=Color.White)
                     }
@@ -237,7 +240,7 @@ class MainActivity:ComponentActivity(){
                             item{RecycleBin(ledger,demo)}
                         }
                         "偏好"->{
-                            item{OutlinedButton({welcome=true},Modifier.fillMaxWidth()){Text("重新查看新手引导")}}
+                            item{OutlinedButton({showLesson(0)},Modifier.fillMaxWidth()){Text("重新查看新手引导")}}
                             item{ManageLabels(this@MainActivity)}
                             item{Recurring(this@MainActivity,demo)}
                         }
@@ -246,7 +249,7 @@ class MainActivity:ComponentActivity(){
                                 Text(if(!access)"通知服务 · 未授权" else if(connected)"通知服务 · 已连接" else "通知服务 · 等待连接",fontWeight=FontWeight.Bold)
                                 Text(settings().getString("lastResult",null)?:"尚无匹配的真实通知",fontSize=12.sp)
                                 Text("默认半自动。同额交易两分钟内核对，银行与支付平台交叉通知五分钟，同商户或已导入账单十分钟。",fontSize=13.sp)
-                                Text("渠道设置同时影响模拟和真实交易。",fontSize=13.sp)
+                                Text("半自动先放入待确认，全自动直接入账，疑似重复请核对。",fontSize=13.sp)
                                 OutlinedButton(onClick={ask=true}){Text(if(access)"管理通知使用权" else "了解并授权")}
                             }}
                             items(3){i->Block{
@@ -284,16 +287,6 @@ class MainActivity:ComponentActivity(){
                             }
                         }
                     }
-                    if(demo && panel==0) item{Block{
-                        Text("模拟支付",fontWeight=FontWeight.Bold)
-                        listOf("微信支付 支付成功 ¥16.00 咖啡","支付宝 付款成功 28.50元","银行 消费人民币36.00元").forEachIndexed{i,s->
-                            TextButton(onClick={
-                                message=ledger.add(i,Payment.cents(s),System.currentTimeMillis(),UUID.randomUUID().toString(),true,mode(i),true,s,listOf("演练咖啡","演练书店","演练超市")[i])
-                                changed.intValue++
-                            }){Text("+  "+s)}
-                        }
-                        TextButton(onClick={clearDemo=true}){Text("清空模拟记录")}
-                    }}
                     if(bills.isEmpty()) item{Block{
                         when{
                             panel==1 -> Text("核对完毕，没有待确认交易")
@@ -303,9 +296,9 @@ class MainActivity:ComponentActivity(){
                             }
                             else -> {
                                 Text("这个月还没有账单",fontWeight=FontWeight.Bold)
-                                Text("记下第一笔收支，或从微信、支付宝导入历史账单。",fontSize=14.sp)
+                                Text("开启支付通知监听，记录新消费。旧账可以稍后导入。",fontSize=14.sp)
                                 Row{
-                                    Button({editId=null;adding=true}){Text("记一笔")}
+                                    Button({section="自动";panel=2}){Text("自动记账")}
                                     TextButton({panel=2;section="导入"}){Text("导入账单")}
                                 }
                             }
@@ -361,19 +354,11 @@ class MainActivity:ComponentActivity(){
                 when{
                     id<0->{editId=null;adding=true}
                     id==panel->scope.launch{list.animateScrollToItem(0)}
-                    else->panel=id
+                    else->{if(id==2)section="自动";panel=id}
                 }
             }
         }
-        if(clearDemo) AlertDialog(onDismissRequest={clearDemo=false},title={Text("清空模拟记录？")},
-            text={Text("模拟账单和模拟导入历史将被清空，真实账本不受影响。")},
-            dismissButton={TextButton({clearDemo=false}){Text("取消")}},
-            confirmButton={TextButton({
-                History.clearDemo(ledger.writableDatabase)
-                clearDemo=false
-                changed.intValue++
-                message="模拟记录已清空"
-            }){Text("确认清空",color=MaterialTheme.colorScheme.error)}})
+        if(welcome) GuideOverlay(step,::showLesson,::finishGuide)
         if(transfer) MoveMoney({transfer=false}){from,to,n->
             ledger.transfer(demo,from,to,n)
             changed.intValue++
@@ -411,7 +396,7 @@ class MainActivity:ComponentActivity(){
             editId=null
             message=if(panel==1)"已修改，仍待确认" else "账单已保存"
         }
-        if(ask) AlertDialog(onDismissRequest={ask=false},title={Text("通知使用权")},text={Text("安卓会允许拾账读取设备通知，包括可能含隐私的内容。应用只解析已启用渠道的匹配消息，不保存原文，不联网。商户名、金额、时间、来源、分类、备注和状态存放在本机应用私有数据库，账单数据库使用 SQLCipher 加密。可随时在系统设置中撤销。")},
+        if(ask) AlertDialog(onDismissRequest={ask=false},title={Text("通知使用权")},text={Text("安卓会允许拾帐读取设备通知，包括可能含隐私的内容。应用只解析已启用渠道的匹配消息，不保存原文，不联网。商户名、金额、时间、来源、分类、备注和状态存放在本机应用私有数据库，账单数据库使用 SQLCipher 加密。可随时在系统设置中撤销。")},
             confirmButton={TextButton(onClick={ask=false;try{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}catch(e:ActivityNotFoundException){message="请在系统设置中搜索通知使用权"}}){Text("前往系统设置")}},
             dismissButton={TextButton(onClick={ask=false}){Text("暂不开启")}})
     }
