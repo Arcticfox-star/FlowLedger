@@ -11,7 +11,8 @@ val sources = listOf("微信支付","支付宝","银行通知")
 val packages = mapOf("com.tencent.mm" to 0,"com.eg.android.AlipayGphone" to 1,
     "cmb.pb" to 2,"com.icbc" to 2,"com.chinamworld.main" to 2,"com.chinamworld.bocmbci" to 2)
 val changed = mutableIntStateOf(0)
-var connected = false
+private val listenerOnline = androidx.compose.runtime.mutableStateOf(false)
+val connected get() = listenerOnline.value
 fun Context.settings() = getSharedPreferences("channels",Context.MODE_PRIVATE)
 fun Context.mode(i:Int) = settings().getInt("mode$i",1)
 data class Bill(val id:Long,val time:Long,val source:Int,val cents:Long,val state:Int,val similar:Boolean,val category:String,val note:String,val account:String,val target:String="",val refund:Long=0,val ref:String=""){
@@ -143,8 +144,22 @@ class Ledger(private val c:Context):SQLiteOpenHelper(c,Store.NAME,Store.open(c),
     fun update(id:Long,state:Int) = writableDatabase.execSQL("UPDATE bills SET state=?,ref=CASE WHEN ?=-1 THEN '' ELSE ref END WHERE id=?",arrayOf(state,state,id))
 }
 class PaymentListener:NotificationListenerService(){
-    override fun onListenerConnected(){connected=true;changed.intValue++}
-    override fun onListenerDisconnected(){connected=false;changed.intValue++}
+    override fun onListenerConnected(){
+        super.onListenerConnected()
+        listenerOnline.value=true
+        changed.intValue++
+    }
+    override fun onListenerDisconnected(){
+        super.onListenerDisconnected()
+        listenerOnline.value=false
+        changed.intValue++
+        reconnectListener()
+    }
+    override fun onDestroy(){
+        listenerOnline.value=false
+        changed.intValue++
+        super.onDestroy()
+    }
     override fun onNotificationPosted(s:StatusBarNotification) {
         val i=packages[s.packageName]?:return
         val mode=mode(i)

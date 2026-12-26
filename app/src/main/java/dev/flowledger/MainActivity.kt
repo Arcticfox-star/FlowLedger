@@ -1,11 +1,9 @@
 package dev.flowledger
 
-import android.app.NotificationManager
 import android.content.*
 import androidx.compose.animation.animateContentSize
 import kotlinx.coroutines.*
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
@@ -47,7 +45,20 @@ class MainActivity:ComponentActivity(){
         if(!picking && settings().getBoolean("lock",false)) locked=true
         super.onStop()
     }
-    override fun onResume(){super.onResume();picking=false;changed.intValue++}
+    private val refreshListener = Runnable {
+        reconnectListener()
+        changed.intValue++
+    }
+    override fun onResume(){
+        super.onResume()
+        picking=false
+        refreshListener.run()
+        window.decorView.postDelayed(refreshListener, 1500)
+    }
+    override fun onPause(){
+        window.decorView.removeCallbacks(refreshListener)
+        super.onPause()
+    }
     override fun onDestroy(){if(connection.isInitialized())ledger.close();super.onDestroy()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -144,7 +155,7 @@ class MainActivity:ComponentActivity(){
             }
             totals
         }
-        val access=if(android.os.Build.VERSION.SDK_INT<27)packageName in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this) else getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this,PaymentListener::class.java))
+        val access=remember(version,connected){listenerAccess()}
         val list=rememberLazyListState()
         val importButton=importControl(demo){m->month=m;resetFilters()}
         val backup=backupControl(demo,this)
@@ -254,9 +265,16 @@ class MainActivity:ComponentActivity(){
                         }
                         "自动"->{
                             item{Block{
-                                Text(if(!access)"通知服务 · 未授权" else if(connected)"通知服务 · 已连接" else "通知服务 · 等待连接",fontWeight=FontWeight.Bold)
+                                Text(if(!access)"通知服务 · 未检测到授权" else if(connected)"通知服务 · 已连接" else "通知服务 · 已授权，等待连接",fontWeight=FontWeight.Bold)
                                 Text(settings().getString("lastResult",null)?:"尚无匹配的真实通知",fontSize=12.sp)
                                 Text("先授权，再为每个渠道选择模式。默认半自动，建议先核对几笔。",style=MaterialTheme.typography.bodyMedium)
+                                if(!connected){
+                                    Text(if(access) "若长时间未连接，请重新开关通知使用权，并检查后台运行限制。" else "请开启「通知使用权」。仅允许拾帐发送通知无法读取支付通知。若装有两个拾帐，请核对当前版本。",style=MaterialTheme.typography.bodySmall)
+                                    if(access) TextButton(onClick={
+                                        message=if(reconnectListener(true)) "已请求系统重新连接" else "请核对通知使用权及连接状态"
+                                        changed.intValue++
+                                    }){Text("重新连接")}
+                                }
                                 OutlinedButton(onClick={ask=true},modifier=anchor(1)){Text(if(access)"管理通知使用权" else "了解并授权")}
                             }}
                             items(3){i->Block{
@@ -279,7 +297,7 @@ class MainActivity:ComponentActivity(){
                                             1->"识别到支出后先放入首页「待确认」。核对金额和分类，点「确认入账」才计入支出。可忽略重复项。"
                                             else->"可信且无重复迹象的支出会直接计入账本。疑似重复或来源待核实的交易仍需在首页确认。"
                                         },style=MaterialTheme.typography.bodyMedium)
-                                        if(active!=0 && (!access||!connected)) Text(if(!access)"尚未授权，当前不会自动记账。" else "等待通知服务连接。",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                                        if(active!=0 && (!access||!connected)) Text(if(!access)"请核对当前版本的通知使用权。" else "等待通知服务连接。",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }}
@@ -420,7 +438,7 @@ class MainActivity:ComponentActivity(){
             message=if(panel==1)"已修改，仍待确认" else "账单已保存"
         }
         if(ask) AlertDialog(onDismissRequest={ask=false},title={Text("通知使用权")},text={Text("安卓会允许拾帐读取设备通知，包括可能含隐私的内容。应用只解析已启用渠道的匹配消息，不保存原文，不联网。商户名、金额、时间、来源、分类、备注和状态存放在本机应用私有数据库，账单数据库使用 SQLCipher 加密。可随时在系统设置中撤销。")},
-            confirmButton={TextButton(onClick={ask=false;try{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}catch(e:ActivityNotFoundException){message="请在系统设置中搜索通知使用权"}}){Text("前往系统设置")}},
+            confirmButton={TextButton(onClick={ask=false;if(!openListenerSettings()){message="请在系统设置中搜索通知使用权"}}){Text("前往系统设置")}},
             dismissButton={TextButton(onClick={ask=false}){Text("暂不开启")}})
     }
 }

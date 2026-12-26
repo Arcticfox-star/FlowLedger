@@ -2,13 +2,13 @@
 
 一款本地优先的 Android 记账应用。你可以手动记一笔，也可以让拾帐从支付通知里识别支出，再用微信、支付宝的历史账单补齐漏记的交易。
 
-[下载 1.0.3](https://github.com/Arcticfox-star/FlowLedger/releases/tag/v1.0.3) · [升级与迁移](RELEASE-1.0.3.md) · [隐私说明](PRIVACY.md) · [导入指南](IMPORT.md) · [反馈问题](https://github.com/Arcticfox-star/FlowLedger/issues)
+[下载 1.0.4](https://github.com/Arcticfox-star/FlowLedger/releases/tag/v1.0.4) · [升级与迁移](RELEASE-1.0.4.md) · [隐私说明](PRIVACY.md) · [导入指南](IMPORT.md) · [反馈问题](https://github.com/Arcticfox-star/FlowLedger/issues)
 
-> **v1.0.3 正式签名预发布版** · Android 8.0 及以上。旧版用户请先导出加密备份。新版与 0.7.0 独立安装，请保留旧版，完成恢复和对账后再开启新版通知记账。真机兼容性仍待验证。
+> **v1.0.4 正式签名预发布版** · Android 8.0 及以上。旧版用户请先导出加密备份。新版与 0.7.0 独立安装，请保留旧版，完成恢复和对账后再开启新版通知记账。真机兼容性仍待验证。
 
 ## 第一次使用
 
-1. 在发布页的 **Assets** 中下载 `FlowLedger-1.0.3.apk`。只想手动记账时，无需开启通知使用权。
+1. 在发布页的 **Assets** 中下载 `FlowLedger-1.0.4.apk`。只想手动记账时，无需开启通知使用权。
 2. 首次打开直接进入首页。浮层可以随时跳过，从「我的 → 偏好」可以重新查看。
 3. 首页右上角点「自动记账」，阅读授权说明后再决定是否开启。建议先选半自动，核对待确认的消费。
 4. 旧账可选「我的 → 导入」。在预览页核对可能重复的记录，再确认导入。
@@ -66,6 +66,6 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。后两条命令使用 P
 
 ## 版本与许可
 
-[1.0.3 多图与引导](RELEASE-1.0.3.md) · [1.0.2 截图导入](RELEASE-1.0.2.md) · [1.0.1 首页引导](RELEASE-1.0.1.md) · [1.0.0 安装迁移](RELEASE-1.0.0.md) · [0.7.0 商户学习](RELEASE-0.7.0.md) · [0.6.0 新手引导](RELEASE-0.6.0.md) · [0.5.0 批次撤销](RELEASE-0.5.0.md)
+[1.0.4 通知监听恢复](RELEASE-1.0.4.md) · [1.0.3 多图与引导](RELEASE-1.0.3.md) · [1.0.2 截图导入](RELEASE-1.0.2.md) · [1.0.1 首页引导](RELEASE-1.0.1.md) · [1.0.0 安装迁移](RELEASE-1.0.0.md) · [0.7.0 商户学习](RELEASE-0.7.0.md) · [0.6.0 新手引导](RELEASE-0.6.0.md) · [0.5.0 批次撤销](RELEASE-0.5.0.md)
 
 项目采用 [Apache-2.0](LICENSE) 许可。另见 [SQLCipher 第三方声明](app/src/main/assets/SQLCipher-LICENSE.txt)。
